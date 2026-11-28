@@ -245,7 +245,7 @@ export function ActiveRegionDesk({ regions, observed }: { regions: ActiveRegion[
       <section className="ww-ar-card rounded-xl border border-border bg-panel px-3 py-3">
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-[0.72rem] font-semibold uppercase tracking-wider text-primary">
-            Sunspots aimed at Earth
+            Earth-facing disk
           </h2>
           <span className="ml-auto text-[0.58rem] uppercase tracking-wide text-dim">Flares logged</span>
           <button
@@ -274,7 +274,7 @@ export function ActiveRegionDesk({ regions, observed }: { regions: ActiveRegion[
         createPortal(
           <div className={`ww-ar-full ${info ? "ww-ar-full--info" : ""}`}>
             <div className="ww-ar-full__bar">
-              <h2 className="text-sm font-semibold uppercase tracking-wider text-primary">Sunspots aimed at Earth</h2>
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-primary">Earth-facing disk</h2>
               <div className="flex shrink-0 gap-1.5">
                 <button
                   type="button"
