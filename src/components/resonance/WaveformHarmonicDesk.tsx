@@ -22,6 +22,14 @@ function magLabel(m: number | null): string {
   return m != null && Number.isFinite(m) ? `M${m.toFixed(1)}` : "M–";
 }
 
+function ageLabel(t: number | null): string {
+  if (t == null) return "";
+  const h = (Date.now() - t) / 3_600_000;
+  if (h < 1) return `${Math.max(1, Math.round(h * 60))}m`;
+  if (h < 48) return `${h < 10 ? h.toFixed(1) : Math.round(h)}h`;
+  return `${Math.round(h / 24)}d`;
+}
+
 function featureToPicked(f: EqFeature): PickedEvent | null {
   const [lon, lat, depth] = f.geometry.coordinates;
   const time = f.properties.time ?? null;
@@ -62,11 +70,21 @@ export function WaveformHarmonicDesk() {
   }, [print, log]);
 
   const candidates = useMemo(() => {
-    return (eq?.features ?? [])
+    const all = (eq?.features ?? [])
       .map(featureToPicked)
       .filter((p): p is PickedEvent => !!p && (p.mag ?? 0) >= 4.5)
-      .sort((a, b) => (b.time ?? 0) - (a.time ?? 0))
-      .slice(0, 12);
+      .sort((a, b) => (b.time ?? 0) - (a.time ?? 0));
+    // A busy day of M4.5s was hiding the M5 once it was no longer in the newest 12.
+    const big = all.filter((p) => (p.mag ?? 0) >= 5).slice(0, 24);
+    const small = all.filter((p) => (p.mag ?? 0) < 5).slice(0, 8);
+    const seen = new Set<string>();
+    const out: PickedEvent[] = [];
+    for (const p of [...big, ...small]) {
+      if (seen.has(p.id)) continue;
+      seen.add(p.id);
+      out.push(p);
+    }
+    return out.sort((a, b) => (b.time ?? 0) - (a.time ?? 0));
   }, [eq]);
 
   const run = async (explicit?: PickedEvent) => {
@@ -161,7 +179,7 @@ export function WaveformHarmonicDesk() {
       )}
 
       {candidates.length > 0 && (
-        <ul className="mt-2 max-h-40 space-y-0.5 overflow-auto">
+        <ul className="mt-2 max-h-64 space-y-0.5 overflow-auto">
           {candidates.map((c) => {
             const on = picked?.id === c.id;
             return (
@@ -177,7 +195,8 @@ export function WaveformHarmonicDesk() {
                     {magLabel(c.mag)} · {c.place}
                   </span>
                   <span className="shrink-0 font-mono text-[0.6rem] text-dim">
-                    {on ? "selected" : "select"}
+                    {ageLabel(c.time)}
+                    {on ? " · selected" : ""}
                   </span>
                 </button>
               </li>

@@ -139,8 +139,9 @@ export const PRODUCTION_ORIGIN = "https://wolfwatch.site";
  * 1.39.71: A Wilber SAC file is read from 20 seconds before its P marker, not from the origin.
  * 1.39.72: Wilber station names come from the file name. The trace opens on an estimated P when the header has none, and the desk uses the full page.
  * 1.39.73: The Rhythm waveform desk lists the M4.5+ quakes in the current window so one can be selected there.
+ * 1.39.74: M5+ quakes stay on that list. A busy run of M4.5s no longer pushes them off.
  */
-export const APP_VERSION = "1.39.73";
+export const APP_VERSION = "1.39.74";
 
 
 
