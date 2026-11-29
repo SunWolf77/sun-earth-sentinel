@@ -43,6 +43,7 @@ export function WaveformHarmonicDesk() {
   const picked = useObservatory((s) => s.pickedEvent);
   const pickEvent = useObservatory((s) => s.pickEvent);
   const eq = useObservatory((s) => s.eq);
+  const timeWindow = useObservatory((s) => s.timeWindow);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [print, setPrint] = useState<WaveFingerprint | null>(null);
@@ -60,14 +61,21 @@ export function WaveformHarmonicDesk() {
       .slice(0, 4);
   }, [print, log]);
 
-  const run = async () => {
+  const candidates = useMemo(() => {
+    return (eq?.features ?? [])
+      .map(featureToPicked)
+      .filter((p): p is PickedEvent => !!p && (p.mag ?? 0) >= 4.5)
+      .sort((a, b) => (b.time ?? 0) - (a.time ?? 0))
+      .slice(0, 12);
+  }, [eq]);
+
+  const run = async (explicit?: PickedEvent) => {
     if (busy) return;
-    const target = picked?.time
-      ? picked
-      : (eq?.features ?? [])
-          .map(featureToPicked)
-          .filter((p): p is PickedEvent => !!p && (p.mag ?? 0) >= 4.5)
-          .sort((a, b) => (b.time ?? 0) - (a.time ?? 0))[0] ?? null;
+    const target =
+      explicit ??
+      (picked?.time
+        ? picked
+        : candidates[0] ?? null);
     if (!target?.time) {
       setErr("No M4.5+ with an origin time in this window.");
       return;
@@ -145,16 +153,46 @@ export function WaveformHarmonicDesk() {
         </button>
       </div>
 
-      {!picked && (
+      {!picked && candidates.length === 0 && (
         <p className="mt-2 text-[0.65rem] text-dim">
-          No quake selected — reads the newest M4.5+ in this window (BHZ).
+          No M4.5+ in the {timeWindow === "day" ? "24 hour" : timeWindow === "week" ? "7 day" : "30 day"} catalog.
+          Widen the map window, then come back here.
         </p>
+      )}
+
+      {candidates.length > 0 && (
+        <ul className="mt-2 max-h-40 space-y-0.5 overflow-auto">
+          {candidates.map((c) => {
+            const on = picked?.id === c.id;
+            return (
+              <li key={c.id}>
+                <button
+                  type="button"
+                  onClick={() => pickEvent(c)}
+                  className={`flex w-full items-baseline justify-between gap-2 rounded px-1.5 py-1 text-left text-[0.68rem] ${
+                    on ? "bg-primary/15 text-fg" : "text-muted"
+                  }`}
+                >
+                  <span className="min-w-0 truncate">
+                    {magLabel(c.mag)} · {c.place}
+                  </span>
+                  <span className="shrink-0 font-mono text-[0.6rem] text-dim">
+                    {on ? "selected" : "select"}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       )}
 
       {picked && (
         <p className="mt-2 text-[0.68rem] text-muted">
           Target: {magLabel(picked.mag)} · {picked.place}
         </p>
+      )}
+      {picked && (picked.mag ?? 0) > 0 && (picked.mag ?? 0) < 4.5 && (
+        <p className="mt-1 text-[0.65rem] text-warn">M4.5+ only. This one is too small for a clean BHZ window.</p>
       )}
       {err && <p className="mt-2 text-[0.68rem] text-danger">{err}</p>}
 
