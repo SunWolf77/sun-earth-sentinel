@@ -86,7 +86,7 @@ export function SacDrop() {
         <div>
           <h4 className="text-[0.72rem] font-semibold uppercase tracking-wider text-primary">Wilber 3 SAC</h4>
           <p className="mt-0.5 text-[0.62rem] leading-snug text-dim">
-            Drop the station files. Vertical channels, nearest first, first 60 s after the header origin.
+            Drop the station files. Vertical channels, nearest first. Each trace is read from 20 s before the P marker to 2 min after it.
             Raw counts. No instrument correction.
           </p>
         </div>
@@ -145,6 +145,7 @@ export function SacDrop() {
               <p className="font-mono text-[0.62rem] text-dim">
                 {row.npts.toLocaleString()} samples · {row.sps.toFixed(1)} Hz
                 {row.distKm != null ? ` · ${row.distKm.toFixed(0)} km` : ""}
+                {row.windowOn === "P" ? " · on P" : row.windowOn === "origin" ? " · on origin" : " · file start"}
                 {pickS != null ? ` · header pick ${pickS.toFixed(1)} s` : " · no header pick"}
               </p>
               <div className="grid grid-cols-3 gap-1.5 text-center text-[0.65rem]">

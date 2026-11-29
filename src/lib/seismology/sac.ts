@@ -29,6 +29,8 @@ export type SacTrace = {
   sps: number;
   /** Seconds from the start of the file to the first sample kept. */
   windowStartS: number;
+  /** What the window was lined up on. */
+  windowOn: "P" | "origin" | "start";
 };
 
 export type SacFail = { name: string; error: string };
@@ -76,12 +78,26 @@ export function parseSac(buf: ArrayBuffer, name = "trace.sac"): SacTrace | SacFa
   const b = f(5);
   const o = f(7);
   const a = f(8);
+  // Wilber files start before P. Score the arrival, not the minutes of noise in front of it.
+  const preS = 20;
+  const postS = 120;
   let start = 0;
-  if (o != null && b != null) {
+  let windowOn: "P" | "origin" | "start" = "start";
+  if (a != null && b != null) {
+    const at = Math.round((a - preS - b) / delta);
+    if (at < npts - 16) {
+      start = Math.max(0, at);
+      windowOn = "P";
+    }
+  } else if (o != null && b != null) {
     const at = Math.round((o - b) / delta);
-    if (at > 0 && at < npts - 16) start = at;
+    if (at > 0 && at < npts - 16) {
+      start = at;
+      windowOn = "origin";
+    }
   }
-  const want = Math.min(npts - start, Math.max(16, Math.round(60 / delta)));
+  const spanS = windowOn === "P" ? preS + postS : 60;
+  const want = Math.min(npts - start, Math.max(16, Math.round(spanS / delta)));
   const cap = 8000;
   const step = Math.max(1, Math.ceil(want / cap));
   const samples: number[] = [];
@@ -115,6 +131,7 @@ export function parseSac(buf: ArrayBuffer, name = "trace.sac"): SacTrace | SacFa
     samples,
     sps: 1 / (delta * step),
     windowStartS: start * delta,
+    windowOn,
   };
 }
 
