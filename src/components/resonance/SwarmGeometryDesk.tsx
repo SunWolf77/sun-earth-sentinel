@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Loader2, Map as MapIcon, Pause, Play } from "lucide-react";
+import { createPortal } from "react-dom";
+import { Expand, Loader2, Map as MapIcon, Minimize2, Pause, Play } from "lucide-react";
 import { useObservatory } from "@/store/observatory";
 import { fetchSwarm, type SwarmQuake, type SwarmRead } from "@/lib/seismology/swarmGeometry";
 import {
@@ -13,7 +14,7 @@ function magLabel(m: number | null): string {
   return m != null && Number.isFinite(m) ? `M${m.toFixed(1)}` : "M–";
 }
 
-function MapPlot({ read, until }: { read: SwarmRead; until: number | null }) {
+function MapPlot({ read, until, large }: { read: SwarmRead; until: number | null; large?: boolean }) {
   const pts = read.points;
   let minX = Infinity;
   let maxX = -Infinity;
@@ -44,7 +45,7 @@ function MapPlot({ read, until }: { read: SwarmRead; until: number | null }) {
   };
   const visible = until == null ? pts : pts.filter((p) => p.time <= until);
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="h-72 w-full rounded-md border border-border/70 bg-[#071018]">
+    <svg viewBox={`0 0 ${w} ${h}`} className={`${large ? "h-[min(72dvh,44rem)]" : "h-64"} w-full rounded-md border border-border/70 bg-[#071018]`}>
       <text x="12" y="14" fill="currentColor" fontSize="10" opacity="0.65">
         North up · km from the centroid · early dim, late bright
       </text>
@@ -70,7 +71,7 @@ function MapPlot({ read, until }: { read: SwarmRead; until: number | null }) {
   );
 }
 
-function SwarmStage({ read }: { read: SwarmRead }) {
+function SwarmStage({ read, large }: { read: SwarmRead; large?: boolean }) {
   const ordered = useMemo(
     () => [...read.points].sort((a, b) => a.time - b.time),
     [read],
@@ -105,9 +106,9 @@ function SwarmStage({ read }: { read: SwarmRead }) {
 
   return (
     <div className="space-y-2">
-      <div className="grid gap-2 lg:grid-cols-2">
-        <div>
-          <MapPlot read={read} until={atEnd ? null : (at?.time ?? null)} />
+      <div className={large ? "grid min-h-0 flex-1 gap-2 lg:grid-cols-[minmax(0,1.7fr)_minmax(16rem,0.9fr)]" : "grid gap-2 lg:grid-cols-2"}>
+        <div className="min-w-0">
+          <MapPlot read={read} until={atEnd ? null : (at?.time ?? null)} large={large} />
           <div className="mt-1.5 flex items-center gap-2">
             <button
               type="button"
@@ -137,12 +138,12 @@ function SwarmStage({ read }: { read: SwarmRead }) {
             </span>
           </div>
         </div>
-        <DepthPlot read={read} />
+        <DepthPlot read={read} large={large} />
       </div>
     </div>
   );
 }
-function DepthPlot({ read }: { read: SwarmRead }) {
+function DepthPlot({ read, large }: { read: SwarmRead; large?: boolean }) {
   const pts = read.points;
   let minA = Infinity;
   let maxA = -Infinity;
@@ -166,7 +167,7 @@ function DepthPlot({ read }: { read: SwarmRead }) {
     return `hsl(${210 - u * 40} 80% ${48 + u * 16}%)`;
   };
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="h-56 w-full rounded-md border border-border/70 bg-bg/40">
+    <svg viewBox={`0 0 ${w} ${h}`} className={`${large ? "h-[min(72dvh,44rem)]" : "h-56"} w-full rounded-md border border-border/70 bg-bg/40`}>
       <text x="12" y="14" fill="currentColor" fontSize="10" opacity="0.6">
         Along the long axis · deeper downward · color is time
       </text>
@@ -191,6 +192,7 @@ export function SwarmGeometryDesk() {
   const [forId, setForId] = useState<string | null>(null);
   const [patches, setPatches] = useState<DetectedPatch[]>([]);
   const [tally, setTally] = useState<string | null>(null);
+  const [full, setFull] = useState(false);
 
   const runAt = async (lat: number, lon: number, time: number, id: string) => {
     setBusy(true);
@@ -241,6 +243,15 @@ export function SwarmGeometryDesk() {
   };
 
   const stale = read != null && forId !== picked?.id;
+
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFull(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [full]);
 
   return (
     <section className="rounded-xl border border-border bg-panel p-3 sm:p-4">
@@ -311,22 +322,61 @@ export function SwarmGeometryDesk() {
 
       {read && !stale && (
         <div className="mt-3 space-y-2">
-          <p className="text-[0.75rem] leading-relaxed text-fg">{read.sentence}</p>
-          {read.sequence && (
-            <p className="text-[0.72rem] leading-relaxed text-muted">{read.sequence}</p>
-          )}
-          <dl className="grid grid-cols-2 gap-1.5 text-center text-[0.65rem] sm:grid-cols-4">
-            <Stat label="Events" value={String(read.n)} />
-            <Stat label="M3+" value={String(read.nM3)} />
-            <Stat label="M4+" value={String(read.nM4)} />
-            <Stat
-              label="Long axis"
-              value={read.axisRatio != null ? `${read.axisRatio.toFixed(1)}×` : "—"}
-            />
-          </dl>
-          {read.n >= 5 && <SwarmStage read={read} />}
+          <div className="flex items-center justify-between gap-2">
+            <dl className="grid min-w-0 flex-1 grid-cols-2 gap-1.5 text-center text-[0.65rem] sm:grid-cols-4">
+              <Stat label="Events" value={String(read.n)} />
+              <Stat label="M3+" value={String(read.nM3)} />
+              <Stat label="M4+" value={String(read.nM4)} />
+              <Stat label="Long axis" value={read.axisRatio != null ? `${read.axisRatio.toFixed(1)}×` : "—"} />
+            </dl>
+            <button
+              type="button"
+              className="ww-btn min-h-9 shrink-0 text-[0.68rem]"
+              onClick={() => setFull(true)}
+            >
+              <Expand className="h-3.5 w-3.5" />
+              Expand
+            </button>
+          </div>
+          {read.n >= 5 && !full && <SwarmStage read={read} />}
+          <details className="text-[0.72rem] leading-relaxed text-muted">
+            <summary className="cursor-pointer text-[0.68rem] text-dim">What the points show</summary>
+            <p className="mt-1 text-fg">{read.sentence}</p>
+            {read.sequence && <p className="mt-1">{read.sequence}</p>}
+          </details>
         </div>
       )}
+      {full &&
+        read &&
+        !stale &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed inset-0 z-[960] flex flex-col bg-[#050a14] p-3 sm:p-4" role="dialog" aria-label="Swarm">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold text-primary">Swarm</h2>
+                <p className="truncate text-[0.7rem] text-muted">
+                  {picked ? `${magLabel(picked.mag)} · ${picked.place}` : "Catalog patch"} · {read.n} events
+                </p>
+              </div>
+              <button type="button" className="ww-btn min-h-9 shrink-0 text-[0.68rem]" onClick={() => setFull(false)}>
+                <Minimize2 className="h-3.5 w-3.5" />
+                Minimise
+              </button>
+            </div>
+            <dl className="mb-2 grid grid-cols-2 gap-1.5 text-center text-[0.65rem] sm:grid-cols-4">
+              <Stat label="Events" value={String(read.n)} />
+              <Stat label="M3+" value={String(read.nM3)} />
+              <Stat label="M4+" value={String(read.nM4)} />
+              <Stat label="Long axis" value={read.axisRatio != null ? `${read.axisRatio.toFixed(1)}×` : "—"} />
+            </dl>
+            <div className="min-h-0 flex-1">
+              {read.n >= 5 && <SwarmStage read={read} large />}
+            </div>
+            <p className="mt-2 line-clamp-2 text-[0.68rem] leading-snug text-dim">{read.sentence}</p>
+          </div>,
+          document.body,
+        )}
     </section>
   );
 }
