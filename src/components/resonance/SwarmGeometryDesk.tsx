@@ -2,6 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { Loader2, Map as MapIcon, Pause, Play } from "lucide-react";
 import { useObservatory } from "@/store/observatory";
 import { fetchSwarm, type SwarmQuake, type SwarmRead } from "@/lib/seismology/swarmGeometry";
+import {
+  fetchDayPatches,
+  recordPatches,
+  tallyLine,
+  type DetectedPatch,
+} from "@/lib/seismology/swarmDetect";
 
 function magLabel(m: number | null): string {
   return m != null && Number.isFinite(m) ? `M${m.toFixed(1)}` : "M–";
@@ -177,25 +183,61 @@ function DepthPlot({ read }: { read: SwarmRead }) {
 
 export function SwarmGeometryDesk() {
   const picked = useObservatory((s) => s.pickedEvent);
+  const pickEvent = useObservatory((s) => s.pickEvent);
   const [busy, setBusy] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [read, setRead] = useState<SwarmRead | null>(null);
   const [forId, setForId] = useState<string | null>(null);
+  const [patches, setPatches] = useState<DetectedPatch[]>([]);
+  const [tally, setTally] = useState<string | null>(null);
 
-  const run = async () => {
-    if (busy || !picked?.time) return;
+  const runAt = async (lat: number, lon: number, time: number, id: string) => {
     setBusy(true);
     setErr(null);
     try {
-      const next = await fetchSwarm({ lat: picked.lat, lon: picked.lon, time: picked.time });
+      const next = await fetchSwarm({ lat, lon, time });
       setRead(next);
-      setForId(picked.id);
+      setForId(id);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Catalog failed");
       setRead(null);
     } finally {
       setBusy(false);
     }
+  };
+
+  const run = async () => {
+    if (busy || !picked?.time) return;
+    await runAt(picked.lat, picked.lon, picked.time, picked.id);
+  };
+
+  const scan = async () => {
+    if (scanning) return;
+    setScanning(true);
+    setErr(null);
+    try {
+      const found = await fetchDayPatches();
+      setPatches(found);
+      setTally(tallyLine(recordPatches(found)));
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Scan failed");
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  const openPatch = (p: DetectedPatch) => {
+    pickEvent({
+      id: p.id,
+      lat: p.eventLat,
+      lon: p.eventLon,
+      mag: p.magMax,
+      place: p.place,
+      depth: p.depth,
+      time: p.time,
+    });
+    void runAt(p.lat, p.lon, p.time, p.id);
   };
 
   const stale = read != null && forId !== picked?.id;
@@ -207,7 +249,7 @@ export function SwarmGeometryDesk() {
           <h3 className="text-sm font-semibold text-fg">Swarm geometry</h3>
           <p className="mt-0.5 text-[0.65rem] leading-snug text-dim">
             USGS events within 15 km of the selected quake, from 7 days before it until now.
-            This is the swarm. The waveform button above is one station on one origin.
+            This is the swarm. A patch is only a detection. The day-later count is what already happened, not a forecast.
           </p>
         </div>
         <button
@@ -219,10 +261,21 @@ export function SwarmGeometryDesk() {
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <MapIcon className="h-3.5 w-3.5" />}
           Map this swarm
         </button>
+        <button
+          type="button"
+          className="ww-btn min-h-9 shrink-0 text-[0.68rem]"
+          disabled={scanning}
+          onClick={() => void scan()}
+        >
+          {scanning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <MapIcon className="h-3.5 w-3.5" />}
+          Scan last day
+        </button>
       </div>
 
-      {!picked && (
-        <p className="mt-2 text-[0.68rem] text-dim">Select a quake in the Waveform list first.</p>
+      {!picked && patches.length === 0 && (
+        <p className="mt-2 text-[0.68rem] text-dim">
+          Select a quake in the Waveform list, or scan the last day for a dense patch.
+        </p>
       )}
       {picked && (
         <p className="mt-2 text-[0.68rem] text-muted">
@@ -230,6 +283,28 @@ export function SwarmGeometryDesk() {
         </p>
       )}
       {err && <p className="mt-2 text-[0.68rem] text-danger">{err}</p>}
+      {tally && <p className="mt-2 text-[0.68rem] leading-snug text-muted">{tally}</p>}
+      {patches.length > 0 && (
+        <ul className="mt-2 space-y-0.5">
+          {patches.map((p) => (
+            <li key={`${p.lat.toFixed(2)},${p.lon.toFixed(2)}`}>
+              <button
+                type="button"
+                onClick={() => openPatch(p)}
+                className="flex w-full items-baseline justify-between gap-2 rounded px-1.5 py-1 text-left text-[0.68rem] text-muted hover:bg-primary/10"
+              >
+                <span className="min-w-0 truncate">
+                  {p.n} events · {p.magMax != null ? `M${p.magMax.toFixed(1)}` : "M–"} · {p.place}
+                </span>
+                <span className="shrink-0 font-mono text-[0.6rem] text-dim">open</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {patches.length === 0 && tally && (
+        <p className="mt-1 text-[0.65rem] text-dim">No patch of 8 or more M2.5+ events within 15 km in the last day.</p>
+      )}
       {stale && (
         <p className="mt-2 text-[0.65rem] text-warn">The selection changed. Map again to move the box.</p>
       )}

@@ -143,8 +143,9 @@ export const PRODUCTION_ORIGIN = "https://wolfwatch.site";
  * 1.39.75: A blank Wilber location code keeps the network, so IM.NV31..BHZ is not shown as an unnamed station.
  * 1.39.76: Rhythm can map the USGS catalog around the selected quake: epicenters, depth, and whether the points line up.
  * 1.39.77: The swarm map replays the sequence, and says whether it burst, split into two knots, or the newest events left the patch.
+ * 1.39.78: A last-day scan lists dense patches. A day later it only counts whether that patch grew. That count is not a forecast.
  */
-export const APP_VERSION = "1.39.77";
+export const APP_VERSION = "1.39.78";
 
 
 
