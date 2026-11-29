@@ -17,6 +17,7 @@ import { SuptContinuumStrip } from "@/components/supt/SuptContinuumStrip";
 import { SuptMathSection } from "@/components/supt/SuptMathSection";
 import { LunarSkyCard } from "@/components/resonance/LunarSkyCard";
 import { WaveformHarmonicDesk } from "@/components/resonance/WaveformHarmonicDesk";
+import { SacDrop } from "@/components/resonance/SacDrop";
 import { WatchZoneStrip } from "@/components/ops/WatchZoneStrip";
 
 const TONE_CLASS = {
@@ -139,7 +140,8 @@ export function ResonancePanel() {
           : "past month";
 
   return (
-    <div className="mx-auto max-w-3xl space-y-3 p-3 sm:space-y-4 sm:p-4 md:p-6">
+    <div className="flex min-h-full flex-col">
+    <div className="mx-auto w-full max-w-3xl space-y-3 p-3 sm:space-y-4 sm:p-4 md:p-6">
       <header className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-lg font-semibold text-accent sm:text-xl">Timing</h2>
@@ -250,7 +252,7 @@ export function ResonancePanel() {
       <Folder
         id="rhythm-wave"
         title="Waveform"
-        hint="Nearest BHZ — selected quake, or the newest M4.5+ in the window"
+        hint="Nearest BHZ, or Wilber SAC in the desk below"
       >
         <WaveformHarmonicDesk />
       </Folder>
@@ -273,6 +275,8 @@ export function ResonancePanel() {
         </p>
         <SuptMathSection compact defaultOpen={false} />
       </Folder>
+    </div>
+    <SacDrop />
     </div>
   );
 }

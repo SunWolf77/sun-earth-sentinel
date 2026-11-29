@@ -17,7 +17,6 @@ import {
   type WaveFingerprint,
 } from "@/lib/seismology/harmonicSpectrum";
 import { loadPrints, savePrint } from "@/lib/seismology/harmonicStore";
-import { SacDrop } from "@/components/resonance/SacDrop";
 
 function magLabel(m: number | null): string {
   return m != null && Number.isFinite(m) ? `M${m.toFixed(1)}` : "M–";
@@ -207,8 +206,6 @@ export function WaveformHarmonicDesk() {
           </p>
         </div>
       )}
-
-      <SacDrop />
     </section>
   );
 }

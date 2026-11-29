@@ -137,8 +137,9 @@ export const PRODUCTION_ORIGIN = "https://wolfwatch.site";
  * 1.39.69: The sunspot panel is the Earth-facing disk. Limb regions are not labelled as aimed at Earth.
  * 1.39.70: Wilber 3 SAC files drop into the waveform desk. Nearest verticals, raw counts, same three bands.
  * 1.39.71: A Wilber SAC file is read from 20 seconds before its P marker, not from the origin.
+ * 1.39.72: Wilber station names come from the file name. The trace opens on an estimated P when the header has none, and the desk uses the full page.
  */
-export const APP_VERSION = "1.39.71";
+export const APP_VERSION = "1.39.72";
 
 
 

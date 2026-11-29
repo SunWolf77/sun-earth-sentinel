@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { bandPercents, rfftMag, sparkBins } from "@/lib/seismology/harmonicSpectrum";
-import { headerPickS, isSacTrace, parseSac, type SacTrace } from "@/lib/seismology/sac";
+import { isSacTrace, parseSac, type SacTrace } from "@/lib/seismology/sac";
 
 type Row = SacTrace & {
   tremorPct: number;
@@ -16,8 +16,15 @@ function idOf(tr: SacTrace): string {
   return `${tr.net || "—"}.${tr.sta || tr.name}.${tr.loc || "--"}.${tr.cha || "—"}`;
 }
 
+function windowLabel(on: SacTrace["windowOn"]): string {
+  if (on === "P") return "header P";
+  if (on === "est") return "estimated P, not a pick";
+  if (on === "origin") return "origin only — arrival not in this file";
+  return "file start";
+}
+
 async function readFiles(list: FileList | File[]): Promise<{ rows: Row[]; failed: string[] }> {
-  const files = [...list].slice(0, 40);
+  const files = [...list].slice(0, 48);
   const failed: string[] = [];
   const traces: SacTrace[] = [];
   for (const file of files) {
@@ -32,8 +39,8 @@ async function readFiles(list: FileList | File[]): Promise<{ rows: Row[]; failed
   const verticals = traces.filter((t) => isVertical(t.cha));
   const use = (verticals.length ? verticals : traces)
     .slice()
-    .sort((a, b) => (a.gcarc ?? 999) - (b.gcarc ?? 999))
-    .slice(0, 12);
+    .sort((a, b) => (a.gcarc ?? a.distKm ?? 9999) - (b.gcarc ?? b.distKm ?? 9999))
+    .slice(0, 16);
   const rows: Row[] = use.map((tr) => {
     const spec = rfftMag(tr.samples, tr.delta);
     return { ...tr, ...bandPercents(spec) };
@@ -42,6 +49,7 @@ async function readFiles(list: FileList | File[]): Promise<{ rows: Row[]; failed
 }
 
 export function SacDrop() {
+  const rootRef = useRef<HTMLElement>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [failed, setFailed] = useState<string[]>([]);
   const [picked, setPicked] = useState<string | null>(null);
@@ -63,6 +71,10 @@ export function SacDrop() {
     }
   };
 
+  useEffect(() => {
+    if (rows.length) rootRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [rows.length]);
+
   const row = rows.find((r) => idOf(r) === picked) ?? rows[0] ?? null;
   const spark = useMemo(() => {
     if (!row) return [];
@@ -71,23 +83,27 @@ export function SacDrop() {
   const maxA = spark.reduce((m, b) => Math.max(m, b.a), 0) || 1;
   const wave = useMemo(() => {
     if (!row) return [];
-    const n = 160;
+    const n = 480;
     const step = Math.max(1, Math.floor(row.samples.length / n));
     const out: number[] = [];
     for (let i = 0; i < row.samples.length; i += step) out.push(row.samples[i]!);
     return out.slice(0, n);
   }, [row]);
   const waveMax = wave.reduce((m, v) => Math.max(m, Math.abs(v)), 0) || 1;
-  const pickS = row ? headerPickS(row) : null;
+  const pts = wave.map((v, i) => `${i},${50 - (v / waveMax) * 46}`).join(" ");
+  const pX =
+    row?.pMarkS != null && row.samples.length > 1
+      ? (row.pMarkS / (row.samples.length * row.delta)) * Math.max(1, wave.length - 1)
+      : null;
 
   return (
-    <div className="mt-3 border-t border-border/70 pt-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h4 className="text-[0.72rem] font-semibold uppercase tracking-wider text-primary">Wilber 3 SAC</h4>
-          <p className="mt-0.5 text-[0.62rem] leading-snug text-dim">
-            Drop the station files. Vertical channels, nearest first. Each trace is read from 20 s before the P marker to 2 min after it.
-            Raw counts. No instrument correction.
+    <section ref={rootRef} className="border-t border-border bg-bg px-3 py-3 sm:px-4 sm:py-4">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="text-sm font-semibold text-primary">Wilber 3 SAC</h3>
+          <p className="mt-0.5 max-w-xl text-[0.65rem] leading-snug text-dim">
+            Vertical channels, nearest first. 20 seconds before the arrival and 2 minutes after.
+            If the file has no P marker, the arrival is estimated from distance. Raw counts.
           </p>
         </div>
         <label className="ww-btn min-h-9 cursor-pointer text-[0.68rem]">
@@ -109,82 +125,88 @@ export function SacDrop() {
         </p>
       )}
 
-      {rows.length > 0 && (
-        <div className="mt-2 space-y-2">
-          <p className="text-[0.65rem] text-muted">
-            {rows.length} {rows[0] && isVertical(rows[0].cha) ? "vertical" : "trace"}
-            {rows.length === 1 ? "" : "s"}
-            {rows[0]?.gcarc != null ? ` · nearest ${rows[0].gcarc.toFixed(1)}°` : ""}
-          </p>
-          <ul className="max-h-40 space-y-0.5 overflow-auto">
-            {rows.map((r) => {
-              const on = row != null && idOf(r) === idOf(row);
-              return (
-                <li key={idOf(r) + r.name}>
-                  <button
-                    type="button"
-                    onClick={() => setPicked(idOf(r))}
-                    className={`flex w-full items-baseline justify-between gap-2 rounded px-1.5 py-1 text-left text-[0.65rem] ${
-                      on ? "bg-primary/15 text-fg" : "text-muted"
-                    }`}
-                  >
-                    <span className="min-w-0 truncate font-mono">
-                      {idOf(r)}
-                      {r.gcarc != null ? ` · ${r.gcarc.toFixed(1)}°` : ""}
-                    </span>
-                    <span className="shrink-0 font-mono text-dim">
-                      {r.tremorPct.toFixed(0)}/{r.mixedPct.toFixed(0)}/{r.fracturePct.toFixed(0)}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-          {row && (
-            <>
-              <p className="font-mono text-[0.62rem] text-dim">
-                {row.npts.toLocaleString()} samples · {row.sps.toFixed(1)} Hz
-                {row.distKm != null ? ` · ${row.distKm.toFixed(0)} km` : ""}
-                {row.windowOn === "P" ? " · on P" : row.windowOn === "origin" ? " · on origin" : " · file start"}
-                {pickS != null ? ` · header pick ${pickS.toFixed(1)} s` : " · no header pick"}
-              </p>
-              <div className="grid grid-cols-3 gap-1.5 text-center text-[0.65rem]">
-                <Band label="Tremor 0.5–5" pct={row.tremorPct} />
-                <Band label="Mixed 5–15" pct={row.mixedPct} />
-                <Band label="Fracture 15–40" pct={row.fracturePct} />
+      {rows.length > 0 && row && (
+        <div className="mt-3 grid items-start gap-3 lg:grid-cols-[18rem_minmax(0,1fr)]">
+          <div>
+            <p className="text-[0.65rem] text-muted">
+              {rows.length} {isVertical(rows[0]!.cha) ? "vertical" : "trace"}
+              {rows.length === 1 ? "" : "s"}
+              {rows[0]?.gcarc != null ? ` · nearest ${rows[0].gcarc.toFixed(1)}°` : ""}
+            </p>
+            <ul className="mt-1 max-h-[28rem] space-y-0.5 overflow-auto rounded-md border border-border/70 p-1">
+              {rows.map((r) => {
+                const on = idOf(r) === idOf(row);
+                return (
+                  <li key={idOf(r) + r.name}>
+                    <button
+                      type="button"
+                      onClick={() => setPicked(idOf(r))}
+                      className={`flex w-full items-baseline justify-between gap-2 rounded px-1.5 py-1.5 text-left text-[0.68rem] ${
+                        on ? "bg-primary/15 text-fg" : "text-muted"
+                      }`}
+                    >
+                      <span className="min-w-0 truncate font-mono">
+                        {idOf(r)}
+                        {r.gcarc != null ? ` · ${r.gcarc.toFixed(1)}°` : ""}
+                      </span>
+                      <span className="shrink-0 font-mono text-dim">
+                        {r.tremorPct.toFixed(0)}/{r.mixedPct.toFixed(0)}/{r.fracturePct.toFixed(0)}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+
+          <div className="min-w-0 space-y-2">
+            <p className="font-mono text-[0.65rem] text-dim">
+              {idOf(row)} · {(row.samples.length * row.delta).toFixed(0)} s in view · file{" "}
+              {row.npts.toLocaleString()} samples · {row.sps.toFixed(1)} Hz
+              {row.distKm != null ? ` · ${row.distKm.toFixed(0)} km` : ""}
+              {" · "}
+              {windowLabel(row.windowOn)}
+            </p>
+            <div className="grid grid-cols-3 gap-1.5 text-center text-[0.65rem]">
+              <Band label="Tremor 0.5–5" pct={row.tremorPct} />
+              <Band label="Mixed 5–15" pct={row.mixedPct} />
+              <Band label="Fracture 15–40" pct={row.fracturePct} />
+            </div>
+            {wave.length > 1 && (
+              <svg
+                viewBox={`0 0 ${wave.length - 1} 100`}
+                preserveAspectRatio="none"
+                className="h-52 w-full rounded-md border border-border/70 bg-bg/40"
+                role="img"
+                aria-label="Seismogram"
+              >
+                <line x1="0" x2={wave.length - 1} y1="50" y2="50" stroke="currentColor" strokeOpacity="0.25" />
+                {pX != null && (
+                  <line x1={pX} x2={pX} y1="4" y2="96" stroke="currentColor" strokeOpacity="0.45" strokeDasharray="2 2" />
+                )}
+                <polyline fill="none" stroke="currentColor" strokeWidth="1" className="text-primary" points={pts} />
+              </svg>
+            )}
+            {spark.length > 0 && (
+              <div className="flex h-16 items-end gap-px rounded-md border border-border/70 bg-bg/40 px-1 py-1">
+                {spark.map((b, i) => (
+                  <div
+                    key={i}
+                    className="min-w-0 flex-1 rounded-sm bg-accent/70"
+                    style={{ height: `${Math.max(4, (b.a / maxA) * 100)}%` }}
+                    title={`${b.f.toFixed(2)} Hz`}
+                  />
+                ))}
               </div>
-              {wave.length > 0 && (
-                <div className="flex h-14 items-center gap-px rounded-md border border-border/70 bg-bg/40 px-1">
-                  {wave.map((v, i) => (
-                    <div
-                      key={i}
-                      className="min-w-0 flex-1 bg-primary/80"
-                      style={{ height: `${Math.max(4, (Math.abs(v) / waveMax) * 100)}%` }}
-                    />
-                  ))}
-                </div>
-              )}
-              {spark.length > 0 && (
-                <div className="flex h-10 items-end gap-px rounded-md border border-border/70 bg-bg/40 px-1 py-1">
-                  {spark.map((b, i) => (
-                    <div
-                      key={i}
-                      className="min-w-0 flex-1 rounded-sm bg-accent/70"
-                      style={{ height: `${Math.max(4, (b.a / maxA) * 100)}%` }}
-                      title={`${b.f.toFixed(2)} Hz`}
-                    />
-                  ))}
-                </div>
-              )}
-              <p className="text-[0.58rem] leading-snug text-dim">
-                Tremor / mixed / fracture on the counts in the file. A high fracture share on a close station
-                is the instrument and the path, not a fault name.
-              </p>
-            </>
-          )}
+            )}
+            <p className="text-[0.58rem] leading-snug text-dim">
+              The dashed line is the arrival the window used. Tremor / mixed / fracture are shares of the counts
+              in that window. Not a fault name, and not an instrument-corrected record.
+            </p>
+          </div>
         </div>
       )}
-    </div>
+    </section>
   );
 }
 
