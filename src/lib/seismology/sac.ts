@@ -60,14 +60,14 @@ function clean(s: string): string {
 
 function fromName(name: string): { net: string; sta: string; loc: string; cha: string } | null {
   const base = name.split(/[/\\]/).pop()?.replace(/\.sac$/i, "") ?? "";
-  const p = base.split(".").filter(Boolean);
+  const p = base.split(".");
   const chan = (s: string) => /^[A-Z]{2}[A-Z0-9]$/.test(s.toUpperCase());
   const sta = (s: string) => /^[A-Z0-9]{3,5}$/.test(s.toUpperCase());
   // 2026.333.17.30.29.0000.IU.TUC.00.BHZ.M
   if (p.length >= 11 && /^\d{4}$/.test(p[0]!) && chan(p[9]!)) {
     return { net: p[6]!, sta: p[7]!, loc: p[8]!, cha: p[9]! };
   }
-  // IU.TUC.00.BHZ.M.2026.333.173029
+  // IU.TUC.00.BHZ.D.2026.332.173005 and IM.NV31..BHZ.D.2026.332.172937
   if (p.length >= 4 && sta(p[1]!) && chan(p[3]!)) {
     return { net: p[0]!, sta: p[1]!, loc: p[2]!, cha: p[3]! };
   }

@@ -13,7 +13,13 @@ function isVertical(cha: string): boolean {
 }
 
 function idOf(tr: SacTrace): string {
-  return `${tr.net || "—"}.${tr.sta || tr.name}.${tr.loc || "--"}.${tr.cha || "—"}`;
+  return `${tr.net || "—"}.${tr.sta || tr.name}.${tr.loc}.${tr.cha || "—"}`;
+}
+
+function degOf(tr: SacTrace): number {
+  if (tr.gcarc != null && tr.gcarc > 0) return tr.gcarc;
+  if (tr.distKm != null && tr.distKm > 0) return tr.distKm / 111.195;
+  return 999;
 }
 
 function windowLabel(on: SacTrace["windowOn"]): string {
@@ -39,8 +45,8 @@ async function readFiles(list: FileList | File[]): Promise<{ rows: Row[]; failed
   const verticals = traces.filter((t) => isVertical(t.cha));
   const use = (verticals.length ? verticals : traces)
     .slice()
-    .sort((a, b) => (a.gcarc ?? a.distKm ?? 9999) - (b.gcarc ?? b.distKm ?? 9999))
-    .slice(0, 16);
+    .sort((a, b) => degOf(a) - degOf(b))
+    .slice(0, 24);
   const rows: Row[] = use.map((tr) => {
     const spec = rfftMag(tr.samples, tr.delta);
     return { ...tr, ...bandPercents(spec) };
