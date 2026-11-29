@@ -146,8 +146,9 @@ export const PRODUCTION_ORIGIN = "https://wolfwatch.site";
  * 1.39.78: A last-day scan lists dense patches. A day later it only counts whether that patch grew. That count is not a forecast.
  * 1.39.79: The swarm map expands to the screen and minimises back into the folder. The write-up sits behind the picture.
  * 1.39.80: Expand is one switch. The full view is a grid: satellite map on the wide side, depth on the narrow side.
+ * 1.39.81: The expanded swarm sits above the header, with Minimise in view. The depth caption is no longer stretched.
  */
-export const APP_VERSION = "1.39.80";
+export const APP_VERSION = "1.39.81";
 
 
 

@@ -172,10 +172,11 @@ function DepthPlot({ read, large }: { read: SwarmRead; large?: boolean }) {
     return `hsl(${210 - u * 40} 80% ${48 + u * 16}%)`;
   };
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className={`${large ? "h-full min-h-[22rem]" : "h-56"} w-full rounded-md border border-border/70 bg-bg/40`}>
-      <text x="12" y="14" fill="currentColor" fontSize="10" opacity="0.6">
+    <figure className={`flex min-h-0 flex-col ${large ? "h-full" : ""}`}>
+      <figcaption className="mb-1 text-[0.65rem] text-dim">
         Along the long axis · deeper downward · color is time
-      </text>
+      </figcaption>
+      <svg viewBox={`0 0 ${w} ${h}`} className={`${large ? "min-h-0 flex-1" : "h-56"} w-full rounded-md border border-border/70 bg-bg/40`}>
       {pts.map((p: SwarmQuake) => (
         <circle key={p.id} cx={sx(p.along)} cy={sy(p.depthKm)} r={p.mag != null && p.mag >= 4.5 ? 5 : 2.6} fill={timeColor(p.time)}>
           <title>
@@ -184,6 +185,7 @@ function DepthPlot({ read, large }: { read: SwarmRead; large?: boolean }) {
         </circle>
       ))}
     </svg>
+    </figure>
   );
 }
 
@@ -358,12 +360,14 @@ export function SwarmGeometryDesk() {
         !stale &&
         typeof document !== "undefined" &&
         createPortal(
-          <div className="fixed inset-0 z-[960] grid grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-2 bg-[#050a14] p-3 sm:p-4" role="dialog" aria-label="Swarm">
-            <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="fixed inset-0 z-[1400] grid grid-rows-[auto_minmax(0,1fr)_auto] gap-2 bg-[#050a14] p-3 sm:p-4" role="dialog" aria-label="Swarm">
+            <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <h2 className="text-sm font-semibold text-primary">Swarm</h2>
-                <p className="truncate text-[0.7rem] text-muted">
-                  {picked ? `${magLabel(picked.mag)} · ${picked.place}` : "Catalog patch"} · {read.n} events
+                <h2 className="truncate text-sm font-semibold text-primary">
+                  {picked ? `${magLabel(picked.mag)} · ${picked.place}` : "Swarm"}
+                </h2>
+                <p className="mt-0.5 text-[0.68rem] text-muted">
+                  {read.n} events · {read.nM3} M3+ · {read.nM4} M4+ · long axis {read.axisRatio != null ? `${read.axisRatio.toFixed(1)}×` : "—"} · median depth {read.depthMedian.toFixed(1)} km
                 </p>
               </div>
               <button
@@ -377,21 +381,28 @@ export function SwarmGeometryDesk() {
                 Minimise
               </button>
             </div>
-            <dl className="mb-2 grid grid-cols-2 gap-1.5 text-center text-[0.65rem] sm:grid-cols-4">
-              <Stat label="Events" value={String(read.n)} />
-              <Stat label="M3+" value={String(read.nM3)} />
-              <Stat label="M4+" value={String(read.nM4)} />
-              <Stat label="Long axis" value={read.axisRatio != null ? `${read.axisRatio.toFixed(1)}×` : "—"} />
-            </dl>
             <div className="h-full min-h-0">
               {read.n >= 5 && <SwarmStage read={read} large />}
             </div>
-            <p className="mt-2 line-clamp-2 text-[0.68rem] leading-snug text-dim">{read.sentence}</p>
+            <div className="space-y-1">
+              <p className="text-[0.75rem] leading-snug text-fg">{plainRead(read)}</p>
+              <p className="line-clamp-2 text-[0.65rem] leading-snug text-dim">{read.sentence}</p>
+            </div>
           </div>,
           document.body,
         )}
     </section>
   );
+}
+
+function plainRead(read: SwarmRead): string {
+  const round = read.axisRatio != null && read.axisRatio < 1.4;
+  const stayed = read.alongTimeR == null || Math.abs(read.alongTimeR) < 0.45;
+  const shape = round ? "one patch, not a line" : "the shape measured on the plot";
+  const where = stayed
+    ? "The newest events are still in that same patch."
+    : "The newest events have shifted along the long axis.";
+  return `${read.n} events form ${shape}. Median depth ${read.depthMedian.toFixed(1)} km. ${where} ${read.nM4} reached M4+. This catalog does not show a split or a heading. It cannot say whether the next hours go quiet or add more events in the same place.`;
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
