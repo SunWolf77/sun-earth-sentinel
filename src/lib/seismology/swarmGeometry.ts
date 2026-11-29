@@ -38,6 +38,8 @@ export type SwarmRead = {
   alongDepthR: number | null;
   alongTimeR: number | null;
   sentence: string;
+  /** Burst, one patch or two, and whether the newest events left it. */
+  sequence: string;
   points: SwarmQuake[];
 };
 
@@ -78,6 +80,105 @@ function median(values: number[]): number {
   return s.length % 2 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
 }
 
+function sequenceNote(points: SwarmQuake[]): string {
+  if (points.length < 12) return "";
+  const sorted = [...points].sort((a, b) => a.time - b.time);
+  const hours = (sorted[sorted.length - 1]!.time - sorted[0]!.time) / 3_600_000;
+  let peak = 1;
+  let i = 0;
+  for (let j = 0; j < sorted.length; j++) {
+    while (sorted[j]!.time - sorted[i]!.time > 3_600_000) i++;
+    peak = Math.max(peak, j - i + 1);
+  }
+  const meanPerHour = sorted.length / Math.max(hours, 1 / 60);
+  const span = hours < 48 ? `${Math.max(1, Math.round(hours))} hours` : `${(hours / 24).toFixed(1)} days`;
+  const burst =
+    peak >= 8 && peak >= meanPerHour * 3
+      ? `The busiest hour has ${peak} events. The rest of the window is much quieter.`
+      : `No single hour stands far above the rest. The busiest has ${peak}.`;
+
+  const knots = twoKnots(points);
+  const knotsBit =
+    knots && knots.km >= 1.2
+      ? `Two knots sit ${knots.km.toFixed(1)} km apart, ${knots.n1} and ${knots.n2} events.`
+      : "One patch, not two separate knots.";
+
+  const cut = Math.floor(sorted.length * 0.75);
+  const older = sorted.slice(0, cut);
+  const newer = sorted.slice(cut);
+  const cen = (arr: SwarmQuake[]) => {
+    let x = 0;
+    let y = 0;
+    for (const p of arr) {
+      x += p.x;
+      y += p.y;
+    }
+    return { x: x / arr.length, y: y / arr.length };
+  };
+  const a = cen(older);
+  const b = cen(newer);
+  const shift = Math.hypot(b.x - a.x, b.y - a.y);
+  const step =
+    shift >= 0.6
+      ? `The newest quarter has stepped ${shift.toFixed(1)} km toward ${Math.round(bearing(b.x - a.x, b.y - a.y))}°.`
+      : "The newest events are still inside the same patch.";
+
+  return `The sequence runs ${span}. ${burst} ${knotsBit} ${step}`;
+}
+
+function twoKnots(points: SwarmQuake[]): { km: number; n1: number; n2: number } | null {
+  if (points.length < 12) return null;
+  let best = -1;
+  let ia = 0;
+  let ib = 1;
+  for (let i = 0; i < points.length; i++) {
+    for (let j = i + 1; j < points.length; j++) {
+      const d =
+        (points[i]!.x - points[j]!.x) ** 2 + (points[i]!.y - points[j]!.y) ** 2;
+      if (d > best) {
+        best = d;
+        ia = i;
+        ib = j;
+      }
+    }
+  }
+  let ax = points[ia]!.x;
+  let ay = points[ia]!.y;
+  let bx = points[ib]!.x;
+  let by = points[ib]!.y;
+  let n1 = 0;
+  let n2 = 0;
+  for (let iter = 0; iter < 8; iter++) {
+    let sx1 = 0;
+    let sy1 = 0;
+    let sx2 = 0;
+    let sy2 = 0;
+    n1 = 0;
+    n2 = 0;
+    for (const p of points) {
+      const d1 = (p.x - ax) ** 2 + (p.y - ay) ** 2;
+      const d2 = (p.x - bx) ** 2 + (p.y - by) ** 2;
+      if (d1 <= d2) {
+        sx1 += p.x;
+        sy1 += p.y;
+        n1++;
+      } else {
+        sx2 += p.x;
+        sy2 += p.y;
+        n2++;
+      }
+    }
+    if (n1 === 0 || n2 === 0) return null;
+    ax = sx1 / n1;
+    ay = sy1 / n1;
+    bx = sx2 / n2;
+    by = sy2 / n2;
+  }
+  const floor = Math.max(8, Math.round(points.length * 0.15));
+  if (n1 < floor || n2 < floor) return null;
+  return { km: Math.hypot(ax - bx, ay - by), n1, n2 };
+}
+
 function bearing(ex: number, ey: number): number {
   const deg = (Math.atan2(ex, ey) * 180) / Math.PI;
   return (deg + 360) % 360;
@@ -108,6 +209,7 @@ export function readSwarm(raw: SwarmQuake[], radiusKm: number, capped: boolean):
       n === 0
         ? `No catalog events within ${radiusKm} km in this window.`
         : `Only ${n} event${n === 1 ? "" : "s"} within ${radiusKm} km. Not enough to describe a shape.`,
+    sequence: "",
     points,
   };
   if (n < 5) return empty;
@@ -217,6 +319,7 @@ export function readSwarm(raw: SwarmQuake[], radiusKm: number, capped: boolean):
     alongDepthR,
     alongTimeR,
     sentence,
+    sequence: sequenceNote(points),
     points,
   };
 }

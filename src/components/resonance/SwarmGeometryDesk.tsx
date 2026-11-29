@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Loader2, Map as MapIcon } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Loader2, Map as MapIcon, Pause, Play } from "lucide-react";
 import { useObservatory } from "@/store/observatory";
 import { fetchSwarm, type SwarmQuake, type SwarmRead } from "@/lib/seismology/swarmGeometry";
 
@@ -7,23 +7,21 @@ function magLabel(m: number | null): string {
   return m != null && Number.isFinite(m) ? `M${m.toFixed(1)}` : "M–";
 }
 
-function depthColor(depth: number, min: number, max: number): string {
-  const t = max > min ? (depth - min) / (max - min) : 0.5;
-  const hue = 185 - t * 150;
-  return `hsl(${hue} 75% 58%)`;
-}
-
-function MapPlot({ read }: { read: SwarmRead }) {
+function MapPlot({ read, until }: { read: SwarmRead; until: number | null }) {
   const pts = read.points;
   let minX = Infinity;
   let maxX = -Infinity;
   let minY = Infinity;
   let maxY = -Infinity;
+  let t0 = Infinity;
+  let t1 = -Infinity;
   for (const p of pts) {
     minX = Math.min(minX, p.x);
     maxX = Math.max(maxX, p.x);
     minY = Math.min(minY, p.y);
     maxY = Math.max(maxY, p.y);
+    t0 = Math.min(t0, p.time);
+    t1 = Math.max(t1, p.time);
   }
   const pad = 1.5;
   minX -= pad;
@@ -34,29 +32,110 @@ function MapPlot({ read }: { read: SwarmRead }) {
   const h = 280;
   const sx = (x: number) => ((x - minX) / (maxX - minX || 1)) * (w - 24) + 12;
   const sy = (y: number) => h - 16 - ((y - minY) / (maxY - minY || 1)) * (h - 28);
+  const timeColor = (t: number) => {
+    const u = t1 > t0 ? (t - t0) / (t1 - t0) : 1;
+    return `hsl(${28 + u * 40} 90% ${46 + u * 14}%)`;
+  };
+  const visible = until == null ? pts : pts.filter((p) => p.time <= until);
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="h-64 w-full rounded-md border border-border/70 bg-bg/40">
-      <text x="12" y="14" fill="currentColor" fontSize="10" opacity="0.6">
-        North up · km from the centroid · color is depth
+    <svg viewBox={`0 0 ${w} ${h}`} className="h-72 w-full rounded-md border border-border/70 bg-[#071018]">
+      <text x="12" y="14" fill="currentColor" fontSize="10" opacity="0.65">
+        North up · km from the centroid · early dim, late bright
       </text>
-      {pts.map((p) => (
-        <circle
-          key={p.id}
-          cx={sx(p.x)}
-          cy={sy(p.y)}
-          r={p.mag != null && p.mag >= 4.5 ? 5 : 2.6}
-          fill={depthColor(p.depthKm, read.depthMin, read.depthMax)}
-          opacity="0.9"
-        >
-          <title>
-            {magLabel(p.mag)} · {p.depthKm.toFixed(1)} km · {p.place}
-          </title>
-        </circle>
-      ))}
+      {visible.map((p) => {
+        const big = p.mag != null && p.mag >= 4.5;
+        return (
+          <circle
+            key={p.id}
+            cx={sx(p.x)}
+            cy={sy(p.y)}
+            r={big ? 5.5 : 2.8}
+            fill={timeColor(p.time)}
+            stroke={big ? "white" : "none"}
+            strokeWidth={big ? 1 : 0}
+          >
+            <title>
+              {magLabel(p.mag)} · {p.depthKm.toFixed(1)} km · {p.place}
+            </title>
+          </circle>
+        );
+      })}
     </svg>
   );
 }
 
+function SwarmStage({ read }: { read: SwarmRead }) {
+  const ordered = useMemo(
+    () => [...read.points].sort((a, b) => a.time - b.time),
+    [read],
+  );
+  const [cursor, setCursor] = useState(Math.max(0, ordered.length - 1));
+  const [playing, setPlaying] = useState(false);
+
+  useEffect(() => {
+    setCursor(Math.max(0, ordered.length - 1));
+    setPlaying(false);
+  }, [ordered]);
+
+  useEffect(() => {
+    if (!playing) return;
+    const step = Math.max(1, Math.round(ordered.length / 90));
+    const id = window.setInterval(() => {
+      setCursor((c) => Math.min(ordered.length - 1, c + step));
+    }, 140);
+    return () => window.clearInterval(id);
+  }, [playing, ordered.length]);
+
+  useEffect(() => {
+    if (playing && cursor >= ordered.length - 1) setPlaying(false);
+  }, [cursor, ordered.length, playing]);
+
+  const at = ordered[Math.min(cursor, ordered.length - 1)];
+  const atEnd = cursor >= ordered.length - 1;
+  const shown = ordered.filter((p) => p.time <= (at?.time ?? Infinity)).length;
+  const when = at
+    ? new Date(at.time).toISOString().slice(5, 16).replace("T", " ") + " UTC"
+    : "";
+
+  return (
+    <div className="space-y-2">
+      <div className="grid gap-2 lg:grid-cols-2">
+        <div>
+          <MapPlot read={read} until={atEnd ? null : (at?.time ?? null)} />
+          <div className="mt-1.5 flex items-center gap-2">
+            <button
+              type="button"
+              className="ww-btn ww-btn--compact min-h-8 text-[0.65rem]"
+              onClick={() => {
+                if (atEnd) setCursor(0);
+                setPlaying((v) => !v);
+              }}
+            >
+              {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+              {playing ? "Pause" : atEnd ? "Replay" : "Play"}
+            </button>
+            <input
+              type="range"
+              min={0}
+              max={Math.max(0, ordered.length - 1)}
+              value={Math.min(cursor, Math.max(0, ordered.length - 1))}
+              onChange={(e) => {
+                setPlaying(false);
+                setCursor(Number(e.target.value));
+              }}
+              aria-label="Sequence time"
+              className="min-w-0 flex-1"
+            />
+            <span className="shrink-0 font-mono text-[0.6rem] text-dim">
+              {shown}/{ordered.length} · {when}
+            </span>
+          </div>
+        </div>
+        <DepthPlot read={read} />
+      </div>
+    </div>
+  );
+}
 function DepthPlot({ read }: { read: SwarmRead }) {
   const pts = read.points;
   let minA = Infinity;
@@ -158,6 +237,9 @@ export function SwarmGeometryDesk() {
       {read && !stale && (
         <div className="mt-3 space-y-2">
           <p className="text-[0.75rem] leading-relaxed text-fg">{read.sentence}</p>
+          {read.sequence && (
+            <p className="text-[0.72rem] leading-relaxed text-muted">{read.sequence}</p>
+          )}
           <dl className="grid grid-cols-2 gap-1.5 text-center text-[0.65rem] sm:grid-cols-4">
             <Stat label="Events" value={String(read.n)} />
             <Stat label="M3+" value={String(read.nM3)} />
@@ -167,12 +249,7 @@ export function SwarmGeometryDesk() {
               value={read.axisRatio != null ? `${read.axisRatio.toFixed(1)}×` : "—"}
             />
           </dl>
-          {read.n >= 5 && (
-            <div className="grid gap-2 lg:grid-cols-2">
-              <MapPlot read={read} />
-              <DepthPlot read={read} />
-            </div>
-          )}
+          {read.n >= 5 && <SwarmStage read={read} />}
         </div>
       )}
     </section>
