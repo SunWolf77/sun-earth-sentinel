@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Expand, Loader2, Map as MapIcon, Minimize2, Pause, Play } from "lucide-react";
 import { useObservatory } from "@/store/observatory";
 import { fetchSwarm, type SwarmQuake, type SwarmRead } from "@/lib/seismology/swarmGeometry";
+import { SwarmMap } from "@/components/resonance/SwarmMap";
 import {
   fetchDayPatches,
   recordPatches,
@@ -105,11 +106,15 @@ function SwarmStage({ read, large }: { read: SwarmRead; large?: boolean }) {
     : "";
 
   return (
-    <div className="space-y-2">
-      <div className={large ? "grid min-h-0 flex-1 gap-2 lg:grid-cols-[minmax(0,1.7fr)_minmax(16rem,0.9fr)]" : "grid gap-2 lg:grid-cols-2"}>
-        <div className="min-w-0">
-          <MapPlot read={read} until={atEnd ? null : (at?.time ?? null)} large={large} />
-          <div className="mt-1.5 flex items-center gap-2">
+    <div className={large ? "grid h-full min-h-0 gap-2 lg:grid-cols-[minmax(0,1.7fr)_minmax(16rem,0.85fr)] lg:grid-rows-[minmax(0,1fr)_auto]" : "grid gap-2 lg:grid-cols-2"}>
+      <div className={large ? "min-h-[22rem] min-w-0 lg:row-start-1 lg:h-full" : "min-w-0"}>
+        {large ? (
+          <SwarmMap points={read.points} until={atEnd ? null : (at?.time ?? null)} t0={ordered[0]?.time ?? 0} t1={ordered[ordered.length - 1]?.time ?? 0} />
+        ) : (
+          <MapPlot read={read} until={atEnd ? null : (at?.time ?? null)} />
+        )}
+      </div>
+      <div className={`mt-1.5 flex items-center gap-2 ${large ? "lg:col-start-1 lg:row-start-2 lg:mt-0" : ""}`}>
             <button
               type="button"
               className="ww-btn ww-btn--compact min-h-8 text-[0.65rem]"
@@ -136,8 +141,8 @@ function SwarmStage({ read, large }: { read: SwarmRead; large?: boolean }) {
             <span className="shrink-0 font-mono text-[0.6rem] text-dim">
               {shown}/{ordered.length} · {when}
             </span>
-          </div>
-        </div>
+      </div>
+      <div className={large ? "min-h-0 lg:col-start-2 lg:row-span-2 lg:h-full" : ""}>
         <DepthPlot read={read} large={large} />
       </div>
     </div>
@@ -167,7 +172,7 @@ function DepthPlot({ read, large }: { read: SwarmRead; large?: boolean }) {
     return `hsl(${210 - u * 40} 80% ${48 + u * 16}%)`;
   };
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className={`${large ? "h-[min(72dvh,44rem)]" : "h-56"} w-full rounded-md border border-border/70 bg-bg/40`}>
+    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className={`${large ? "h-full min-h-[22rem]" : "h-56"} w-full rounded-md border border-border/70 bg-bg/40`}>
       <text x="12" y="14" fill="currentColor" fontSize="10" opacity="0.6">
         Along the long axis · deeper downward · color is time
       </text>
@@ -331,8 +336,10 @@ export function SwarmGeometryDesk() {
             </dl>
             <button
               type="button"
+              role="switch"
+              aria-checked={full}
               className="ww-btn min-h-9 shrink-0 text-[0.68rem]"
-              onClick={() => setFull(true)}
+              onClick={() => setFull((v) => !v)}
             >
               <Expand className="h-3.5 w-3.5" />
               Expand
@@ -351,7 +358,7 @@ export function SwarmGeometryDesk() {
         !stale &&
         typeof document !== "undefined" &&
         createPortal(
-          <div className="fixed inset-0 z-[960] flex flex-col bg-[#050a14] p-3 sm:p-4" role="dialog" aria-label="Swarm">
+          <div className="fixed inset-0 z-[960] grid grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-2 bg-[#050a14] p-3 sm:p-4" role="dialog" aria-label="Swarm">
             <div className="mb-2 flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <h2 className="text-sm font-semibold text-primary">Swarm</h2>
@@ -359,7 +366,13 @@ export function SwarmGeometryDesk() {
                   {picked ? `${magLabel(picked.mag)} · ${picked.place}` : "Catalog patch"} · {read.n} events
                 </p>
               </div>
-              <button type="button" className="ww-btn min-h-9 shrink-0 text-[0.68rem]" onClick={() => setFull(false)}>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={full}
+                className="ww-btn min-h-9 shrink-0 text-[0.68rem]"
+                onClick={() => setFull(false)}
+              >
                 <Minimize2 className="h-3.5 w-3.5" />
                 Minimise
               </button>
@@ -370,7 +383,7 @@ export function SwarmGeometryDesk() {
               <Stat label="M4+" value={String(read.nM4)} />
               <Stat label="Long axis" value={read.axisRatio != null ? `${read.axisRatio.toFixed(1)}×` : "—"} />
             </dl>
-            <div className="min-h-0 flex-1">
+            <div className="h-full min-h-0">
               {read.n >= 5 && <SwarmStage read={read} large />}
             </div>
             <p className="mt-2 line-clamp-2 text-[0.68rem] leading-snug text-dim">{read.sentence}</p>
