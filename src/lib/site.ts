@@ -141,8 +141,9 @@ export const PRODUCTION_ORIGIN = "https://wolfwatch.site";
  * 1.39.73: The Rhythm waveform desk lists the M4.5+ quakes in the current window so one can be selected there.
  * 1.39.74: M5+ quakes stay on that list. A busy run of M4.5s no longer pushes them off.
  * 1.39.75: A blank Wilber location code keeps the network, so IM.NV31..BHZ is not shown as an unnamed station.
+ * 1.39.76: Rhythm can map the USGS catalog around the selected quake: epicenters, depth, and whether the points line up.
  */
-export const APP_VERSION = "1.39.75";
+export const APP_VERSION = "1.39.76";
 
 
 

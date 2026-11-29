@@ -17,6 +17,7 @@ import { SuptContinuumStrip } from "@/components/supt/SuptContinuumStrip";
 import { SuptMathSection } from "@/components/supt/SuptMathSection";
 import { LunarSkyCard } from "@/components/resonance/LunarSkyCard";
 import { WaveformHarmonicDesk } from "@/components/resonance/WaveformHarmonicDesk";
+import { SwarmGeometryDesk } from "@/components/resonance/SwarmGeometryDesk";
 import { SacDrop } from "@/components/resonance/SacDrop";
 import { WatchZoneStrip } from "@/components/ops/WatchZoneStrip";
 
@@ -250,9 +251,17 @@ export function ResonancePanel() {
       </Folder>
 
       <Folder
+        id="rhythm-swarm"
+        title="Swarm"
+        hint="Catalog around the selected quake — map, depth, line"
+      >
+        <SwarmGeometryDesk />
+      </Folder>
+
+      <Folder
         id="rhythm-wave"
         title="Waveform"
-        hint="Nearest BHZ, or Wilber SAC in the desk below"
+        hint="One quake, one station — or Wilber SAC in the desk below"
       >
         <WaveformHarmonicDesk />
       </Folder>
