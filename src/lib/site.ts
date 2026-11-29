@@ -135,8 +135,9 @@ export const PRODUCTION_ORIGIN = "https://wolfwatch.site";
  * 1.39.67: The GOES X-ray chart sits with the disk and the region list. The activity cluster names every new region. The broken field-line plot is gone, and the lower solar desks are folders.
  * 1.39.68: The solar desk opens on the numbers, the disk, the regions, and the flux chart. SUVI and CCOR, and the lower desks, open as folders.
  * 1.39.69: The sunspot panel is the Earth-facing disk. Limb regions are not labelled as aimed at Earth.
+ * 1.39.70: Wilber 3 SAC files drop into the waveform desk. Nearest verticals, raw counts, same three bands.
  */
-export const APP_VERSION = "1.39.69";
+export const APP_VERSION = "1.39.70";
 
 
 
