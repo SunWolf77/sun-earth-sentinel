@@ -108,18 +108,33 @@ function SwarmStage({ read, large }: { read: SwarmRead; large?: boolean }) {
     : "";
 
   return (
-    <div className={large ? "grid h-full min-h-0 gap-2 lg:grid-cols-[minmax(0,1.7fr)_minmax(16rem,0.85fr)] lg:grid-rows-[minmax(0,1fr)_auto]" : "grid gap-2 lg:grid-cols-2"}>
-      <div className={large ? "min-h-[22rem] min-w-0 lg:row-start-1 lg:h-full" : "min-w-0"}>
+    <div
+      className={
+        large
+          ? "flex h-full min-h-0 flex-col gap-2 lg:grid lg:grid-cols-[minmax(0,1.7fr)_minmax(16rem,0.85fr)] lg:grid-rows-[minmax(0,1fr)_auto]"
+          : "grid gap-2 lg:grid-cols-2"
+      }
+    >
+      <div className={large ? "min-h-0 min-w-0 flex-1 lg:row-start-1 lg:h-full" : "min-w-0"}>
         {large ? (
-          <SwarmMap points={read.points} until={atEnd ? null : (at?.time ?? null)} t0={ordered[0]?.time ?? 0} t1={ordered[ordered.length - 1]?.time ?? 0} />
+          <SwarmMap
+            points={read.points}
+            until={atEnd ? null : (at?.time ?? null)}
+            t0={ordered[0]?.time ?? 0}
+            t1={ordered[ordered.length - 1]?.time ?? 0}
+            className="h-full min-h-[12rem] w-full overflow-hidden rounded-md"
+          />
         ) : (
           <MapPlot read={read} until={atEnd ? null : (at?.time ?? null)} />
         )}
       </div>
-      <div className={`mt-1.5 flex items-center gap-2 ${large ? "lg:col-start-1 lg:row-start-2 lg:mt-0" : ""}`}>
+      <div
+        className={`relative z-20 flex shrink-0 touch-manipulation items-center gap-2 rounded-md bg-[#050a14] py-1 ${large ? "lg:col-start-1 lg:row-start-2 lg:mt-0" : "mt-1.5"}`}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
             <button
               type="button"
-              className="ww-btn ww-btn--compact min-h-8 text-[0.65rem]"
+              className="ww-btn ww-btn--compact min-h-11 shrink-0 px-3 text-[0.7rem]"
               onClick={() => {
                 if (atEnd) setCursor(0);
                 setPlaying((v) => !v);
@@ -128,24 +143,40 @@ function SwarmStage({ read, large }: { read: SwarmRead; large?: boolean }) {
               {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
               {playing ? "Pause" : atEnd ? "Replay" : "Play"}
             </button>
-            <input
-              type="range"
-              min={0}
-              max={Math.max(0, ordered.length - 1)}
-              value={Math.min(cursor, Math.max(0, ordered.length - 1))}
-              onChange={(e) => {
-                setPlaying(false);
-                setCursor(Number(e.target.value));
-              }}
-              aria-label="Sequence time"
-              className="min-w-0 flex-1"
-            />
-            <span className="shrink-0 font-mono text-[0.6rem] text-dim">
-              {shown}/{ordered.length} · {when}
-            </span>
+            <label className="flex min-w-0 flex-1 flex-col justify-center">
+              <input
+                type="range"
+                min={0}
+                max={Math.max(0, ordered.length - 1)}
+                value={Math.min(cursor, Math.max(0, ordered.length - 1))}
+                onChange={(e) => {
+                  setPlaying(false);
+                  setCursor(Number(e.target.value));
+                }}
+                aria-label="Sequence time"
+                className="h-11 w-full cursor-pointer accent-sky-400"
+                style={{ touchAction: "pan-x" }}
+              />
+              <span className="text-right font-mono text-[0.65rem] leading-none text-dim">
+                {shown}/{ordered.length}
+                {when ? ` · ${when}` : ""}
+              </span>
+            </label>
       </div>
-      <div className={large ? "min-h-0 lg:col-start-2 lg:row-span-2 lg:h-full" : ""}>
-        <DepthPlot read={read} large={large} />
+      <div className={large ? "shrink-0 lg:col-start-2 lg:row-span-2 lg:h-full lg:min-h-0" : ""}>
+        {large ? (
+          <>
+            <details className="lg:hidden">
+              <summary className="cursor-pointer py-1 text-[0.68rem] text-dim">Depth along the long axis</summary>
+              <DepthPlot read={read} />
+            </details>
+            <div className="hidden h-full min-h-0 lg:block">
+              <DepthPlot read={read} large />
+            </div>
+          </>
+        ) : (
+          <DepthPlot read={read} />
+        )}
       </div>
     </div>
   );
@@ -386,8 +417,12 @@ export function SwarmGeometryDesk() {
         !stale &&
         typeof document !== "undefined" &&
         createPortal(
-          <div className="fixed inset-0 z-[1400] grid grid-rows-[auto_minmax(0,1fr)_auto] gap-2 bg-[#050a14] p-3 sm:p-4" role="dialog" aria-label="Swarm">
-            <div className="flex items-center justify-between gap-3">
+          <div
+            className="fixed inset-0 z-[1400] flex min-h-0 flex-col gap-2 overflow-hidden bg-[#050a14] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4"
+            role="dialog"
+            aria-label="Swarm"
+          >
+            <div className="flex shrink-0 items-center justify-between gap-3">
               <div className="min-w-0">
                 <h2 className="truncate text-sm font-semibold text-primary">
                   {picked ? `${magLabel(picked.mag)} · ${picked.place}` : "Swarm"}
@@ -400,19 +435,19 @@ export function SwarmGeometryDesk() {
                 type="button"
                 role="switch"
                 aria-checked={full}
-                className="ww-btn min-h-9 shrink-0 text-[0.68rem]"
+                className="ww-btn min-h-11 shrink-0 text-[0.68rem]"
                 onClick={() => setFull(false)}
               >
                 <Minimize2 className="h-3.5 w-3.5" />
                 Minimise
               </button>
             </div>
-            <div className="h-full min-h-0">
+            <div className="min-h-0 flex-1 overflow-hidden">
               {read.n >= 5 && <SwarmStage read={read} large />}
             </div>
-            <div className="space-y-1">
-              <p className="text-[0.75rem] leading-snug text-fg">{plainRead(read)}</p>
-              <p className="line-clamp-2 text-[0.65rem] leading-snug text-dim">{read.sentence}</p>
+            <div className="shrink-0 space-y-1">
+              <p className="line-clamp-3 text-[0.72rem] leading-snug text-fg sm:line-clamp-none">{plainRead(read)}</p>
+              <p className="line-clamp-2 text-[0.62rem] leading-snug text-dim">{read.sentence}</p>
             </div>
           </div>,
           document.body,

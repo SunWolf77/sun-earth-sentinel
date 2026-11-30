@@ -12,11 +12,13 @@ export function SwarmMap({
   until,
   t0,
   t1,
+  className,
 }: {
   points: SwarmQuake[];
   until: number | null;
   t0: number;
   t1: number;
+  className?: string;
 }) {
   const elRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<LeafletMap | null>(null);
@@ -43,8 +45,11 @@ export function SwarmMap({
       window.setTimeout(() => map?.invalidateSize(), 60);
       setReady((n) => n + 1);
     });
+    const ro = new ResizeObserver(() => mapRef.current?.invalidateSize());
+    ro.observe(el);
     return () => {
       cancelled = true;
+      ro.disconnect();
       mapRef.current?.remove();
       mapRef.current = null;
       groupRef.current = null;
@@ -85,5 +90,10 @@ export function SwarmMap({
     });
   }, [points, until, t0, t1, ready]);
 
-  return <div ref={elRef} className="h-full min-h-[22rem] w-full overflow-hidden rounded-md" />;
+  return (
+    <div
+      ref={elRef}
+      className={className ?? "h-full min-h-[22rem] w-full overflow-hidden rounded-md"}
+    />
+  );
 }
