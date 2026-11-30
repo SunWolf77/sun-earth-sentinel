@@ -87,10 +87,12 @@ function SwarmStage({ read, large }: { read: SwarmRead; large?: boolean }) {
 
   useEffect(() => {
     if (!playing) return;
-    const step = Math.max(1, Math.round(ordered.length / 90));
+    // One event per beat. Aim for ~25 s on a short sequence, never faster than 450 ms,
+    // and never skip events so a 10-event box does not finish in a second.
+    const beat = Math.max(450, Math.min(900, Math.round(25000 / Math.max(1, ordered.length))));
     const id = window.setInterval(() => {
-      setCursor((c) => Math.min(ordered.length - 1, c + step));
-    }, 140);
+      setCursor((c) => Math.min(ordered.length - 1, c + 1));
+    }, beat);
     return () => window.clearInterval(id);
   }, [playing, ordered.length]);
 
@@ -189,6 +191,14 @@ function DepthPlot({ read, large }: { read: SwarmRead; large?: boolean }) {
   );
 }
 
+function radiusFor(mag: number | null): number {
+  if (mag == null) return 15;
+  if (mag >= 7) return 200;
+  if (mag >= 6) return 120;
+  if (mag >= 5.5) return 80;
+  return 15;
+}
+
 export function SwarmGeometryDesk() {
   const picked = useObservatory((s) => s.pickedEvent);
   const pickEvent = useObservatory((s) => s.pickEvent);
@@ -201,13 +211,27 @@ export function SwarmGeometryDesk() {
   const [tally, setTally] = useState<string | null>(null);
   const [full, setFull] = useState(false);
 
-  const runAt = async (lat: number, lon: number, time: number, id: string) => {
+  const runAt = async (lat: number, lon: number, time: number, id: string, mag: number | null) => {
     setBusy(true);
     setErr(null);
     try {
-      const next = await fetchSwarm({ lat, lon, time });
+      const next = await fetchSwarm({ lat, lon, time, radiusKm: radiusFor(mag) });
+      if (next.authority === "ak" && next.points.length) {
+        const top = [...next.points].sort((a, b) => (b.mag ?? 0) - (a.mag ?? 0))[0]!;
+        pickEvent({
+          id: top.id,
+          lat: top.lat,
+          lon: top.lon,
+          mag: top.mag,
+          place: top.place,
+          depth: top.depthKm,
+          time: top.time,
+        });
+        setForId(top.id);
+      } else {
+        setForId(id);
+      }
       setRead(next);
-      setForId(id);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Catalog failed");
       setRead(null);
@@ -218,7 +242,7 @@ export function SwarmGeometryDesk() {
 
   const run = async () => {
     if (busy || !picked?.time) return;
-    await runAt(picked.lat, picked.lon, picked.time, picked.id);
+    await runAt(picked.lat, picked.lon, picked.time, picked.id, picked.mag);
   };
 
   const scan = async () => {
@@ -246,7 +270,7 @@ export function SwarmGeometryDesk() {
       depth: p.depth,
       time: p.time,
     });
-    void runAt(p.lat, p.lon, p.time, p.id);
+    void runAt(p.eventLat, p.eventLon, p.time, p.id, p.magMax);
   };
 
   const stale = read != null && forId !== picked?.id;
@@ -266,8 +290,10 @@ export function SwarmGeometryDesk() {
         <div className="min-w-0">
           <h3 className="text-sm font-semibold text-fg">Swarm geometry</h3>
           <p className="mt-0.5 text-[0.65rem] leading-snug text-dim">
-            USGS events within 15 km of the selected quake, from 7 days before it until now.
-            This is the swarm. A patch is only a detection. The day-later count is what already happened, not a forecast.
+            One sequence, not one row per day or per aftershock.
+            Aleutians use the Alaska Earthquake Center catalog, not the USGS preferred point.
+            From 48 hours before the largest shock through now. An M7 keeps 200 km.
+            A patch is only a detection. The day-later count is what already happened, not a forecast.
           </p>
         </div>
         <button
@@ -286,13 +312,13 @@ export function SwarmGeometryDesk() {
           onClick={() => void scan()}
         >
           {scanning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <MapIcon className="h-3.5 w-3.5" />}
-          Scan last day
+          Scan the week
         </button>
       </div>
 
       {!picked && patches.length === 0 && (
         <p className="mt-2 text-[0.68rem] text-dim">
-          Select a quake in the Waveform list, or scan the last day for a dense patch.
+          Select a quake in the Waveform list, or scan the week for a dense patch.
         </p>
       )}
       {picked && (
@@ -301,7 +327,7 @@ export function SwarmGeometryDesk() {
         </p>
       )}
       {err && <p className="mt-2 text-[0.68rem] text-danger">{err}</p>}
-      {tally && <p className="mt-2 text-[0.68rem] leading-snug text-muted">{tally}</p>}
+      {tally ? <p className="mt-2 text-[0.68rem] leading-snug text-muted">{tally}</p> : null}
       {patches.length > 0 && (
         <ul className="mt-2 space-y-0.5">
           {patches.map((p) => (
@@ -312,7 +338,7 @@ export function SwarmGeometryDesk() {
                 className="flex w-full items-baseline justify-between gap-2 rounded px-1.5 py-1 text-left text-[0.68rem] text-muted hover:bg-primary/10"
               >
                 <span className="min-w-0 truncate">
-                  {p.n} events · {p.magMax != null ? `M${p.magMax.toFixed(1)}` : "M–"} · {p.place}
+                  {p.n} events · {p.magMax != null ? `M${p.magMax.toFixed(1)}` : "M–"} · {p.radiusKm} km · {p.place}
                 </span>
                 <span className="shrink-0 font-mono text-[0.6rem] text-dim">open</span>
               </button>
@@ -321,7 +347,7 @@ export function SwarmGeometryDesk() {
         </ul>
       )}
       {patches.length === 0 && tally && (
-        <p className="mt-1 text-[0.65rem] text-dim">No patch of 8 or more M2.5+ events within 15 km in the last day.</p>
+        <p className="mt-1 text-[0.65rem] text-dim">No dense patch, and no M5.5 sequence of 3 or more M4+ events within 80 km, in the past week.</p>
       )}
       {stale && (
         <p className="mt-2 text-[0.65rem] text-warn">The selection changed. Map again to move the box.</p>
@@ -367,7 +393,7 @@ export function SwarmGeometryDesk() {
                   {picked ? `${magLabel(picked.mag)} · ${picked.place}` : "Swarm"}
                 </h2>
                 <p className="mt-0.5 text-[0.68rem] text-muted">
-                  {read.n} events · {read.nM3} M3+ · {read.nM4} M4+ · long axis {read.axisRatio != null ? `${read.axisRatio.toFixed(1)}×` : "—"} · median depth {read.depthMedian.toFixed(1)} km
+                  {read.n} in {read.radiusKm} km · {read.nM3} M3+ · {read.nM4} M4+ · long axis {read.axisRatio != null ? `${read.axisRatio.toFixed(1)}×` : "—"} · median depth {read.depthMedian.toFixed(1)} km
                 </p>
               </div>
               <button

@@ -9,6 +9,7 @@ import { Activity, Loader2, Radio } from "lucide-react";
 import { useObservatory, type PickedEvent } from "@/store/observatory";
 import type { EqFeature } from "@/lib/feeds/usgs";
 import { fetchIrisTrace } from "@/lib/seismology/irisProxy";
+import { alaskaOriginNear, inAleutians } from "@/lib/feeds/alaskaCatalog";
 import {
   bandPercents,
   cosine3,
@@ -102,12 +103,37 @@ export function WaveformHarmonicDesk() {
       setErr("M4.5+ only — weak events rarely have a clean BHZ window");
       return;
     }
-    if (!picked || picked.id !== target.id) pickEvent(target);
+    let origin = target;
+    if (target.time && inAleutians(target.lat, target.lon)) {
+      try {
+        const ak = await alaskaOriginNear({
+          lat: target.lat,
+          lon: target.lon,
+          time: target.time,
+          mag: target.mag,
+        });
+        if (ak) {
+          origin = {
+            ...target,
+            id: ak.id,
+            lat: ak.lat,
+            lon: ak.lon,
+            depth: ak.depthKm,
+            time: ak.time,
+            mag: ak.mag ?? target.mag,
+            place: ak.place || target.place,
+          };
+        }
+      } catch {
+        /* keep the catalog point already in hand */
+      }
+    }
+    if (!picked || picked.id !== origin.id) pickEvent(origin);
     setBusy(true);
     setErr(null);
     try {
       const tr = await fetchIrisTrace({
-        data: { lat: target.lat, lon: target.lon, time: target.time },
+        data: { lat: origin.lat, lon: origin.lon, time: origin.time ?? target.time! },
       });
       if (!tr.ok || !tr.samples?.length || !tr.station || !tr.sps) {
         setErr(tr.error || "No IRIS trace");
@@ -117,12 +143,12 @@ export function WaveformHarmonicDesk() {
       const spec = rfftMag(tr.samples, 1 / tr.sps);
       const bands = bandPercents(spec);
       const fp: WaveFingerprint = {
-        eventId: target.id,
-        mag: target.mag,
-        place: target.place,
-        time: target.time,
-        lat: target.lat,
-        lon: target.lon,
+        eventId: origin.id,
+        mag: origin.mag,
+        place: origin.place,
+        time: origin.time ?? target.time,
+        lat: origin.lat,
+        lon: origin.lon,
         net: tr.station.net,
         sta: tr.station.sta,
         loc: tr.station.loc,
@@ -156,7 +182,8 @@ export function WaveformHarmonicDesk() {
           </h3>
           <p className="mt-0.5 text-[0.65rem] leading-snug text-dim">
             Same 0.5–5 / 5–15 / 15–40 Hz split as the SAC laptop pipeline. One nearest BHZ via
-            EarthScope dataselect (GeoCSV), 150 s after origin. On-demand — not a live stream.
+            EarthScope, 150 s after origin. Aleutian origins are the Alaska Earthquake Center
+            solution. On-demand — not a live stream.
 
           </p>
         </div>

@@ -1,3 +1,6 @@
+import { haversineKm } from "@/lib/seismology/sameEvent";
+import { fetchAleutianRadius, inAleutians } from "@/lib/feeds/alaskaCatalog";
+
 /**
  * Local USGS catalog around one origin.
  * Epicenter line, depth, and whether time or depth runs along that line.
@@ -41,6 +44,8 @@ export type SwarmRead = {
   /** Burst, one patch or two, and whether the newest events left it. */
   sequence: string;
   points: SwarmQuake[];
+  /** ak = Alaska Earthquake Center reviewed origins. */
+  authority?: "ak" | "usgs";
 };
 
 type RawFeature = {
@@ -301,7 +306,7 @@ export function readSwarm(raw: SwarmQuake[], radiusKm: number, capped: boolean):
     `Depths mostly ${depthP25.toFixed(1)}–${depthP75.toFixed(1)} km, median ${depthMedian.toFixed(1)} ` +
     `(full range ${depthMin.toFixed(1)}–${depthMax.toFixed(1)}).${motion} ` +
     `Catalog locations only — not a fault name and not a rupture model.` +
-    (capped ? " The query stopped at 500 events." : "");
+    (capped ? " The query stopped at 2000 events." : "");
 
   return {
     n,
@@ -324,41 +329,22 @@ export function readSwarm(raw: SwarmQuake[], radiusKm: number, capped: boolean):
   };
 }
 
-export async function fetchSwarm(opts: {
-  lat: number;
-  lon: number;
-  time: number;
-  radiusKm?: number;
-  daysBefore?: number;
-}): Promise<SwarmRead> {
-  const radiusKm = opts.radiusKm ?? 15;
-  const daysBefore = opts.daysBefore ?? 7;
-  const start = new Date(opts.time - daysBefore * 86_400_000).toISOString().slice(0, 19);
-  const end = new Date().toISOString().slice(0, 19);
-  const url = new URL("https://earthquake.usgs.gov/fdsnws/event/1/query");
-  url.searchParams.set("format", "geojson");
-  url.searchParams.set("latitude", String(opts.lat));
-  url.searchParams.set("longitude", String(opts.lon));
-  url.searchParams.set("maxradiuskm", String(radiusKm));
-  url.searchParams.set("starttime", start);
-  url.searchParams.set("endtime", end);
-  url.searchParams.set("orderby", "time");
-  url.searchParams.set("limit", "500");
-  const res = await fetch(url.toString(), { cache: "no-cache" });
-  if (!res.ok) throw new Error(`USGS catalog ${res.status}`);
-  const data = (await res.json()) as { features?: RawFeature[] };
-  const features = data.features ?? [];
+const WEEK_FEED = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_week.geojson";
+const WEEK_MS = 8 * 86_400_000;
+
+function toQuakes(features: RawFeature[], lat: number, lon: number, radiusKm: number): SwarmQuake[] {
   const quakes: SwarmQuake[] = [];
   for (const f of features) {
     const c = f.geometry?.coordinates;
     if (!c || c.length < 2) continue;
-    const [lon, lat, depth] = c;
+    const [elon, elat, depth] = c;
     const time = f.properties?.time ?? null;
-    if (lat == null || lon == null || time == null) continue;
+    if (elat == null || elon == null || time == null) continue;
+    if (haversineKm(lat, lon, elat, elon) > radiusKm) continue;
     quakes.push({
-      id: String(f.id ?? `${lat},${lon},${time}`),
-      lat,
-      lon,
+      id: String(f.id ?? `${elat},${elon},${time}`),
+      lat: elat,
+      lon: elon,
       depthKm: Number.isFinite(depth) ? depth! : 0,
       mag: f.properties?.mag ?? null,
       time,
@@ -368,5 +354,88 @@ export async function fetchSwarm(opts: {
       along: 0,
     });
   }
-  return readSwarm(quakes, radiusKm, features.length >= 500);
+  return quakes;
+}
+
+function keepSequence(quakes: SwarmQuake[], seedTime: number): SwarmQuake[] {
+  const start = seedTime - 48 * 3_600_000;
+  return quakes.filter((q) => q.time >= start);
+}
+
+function tagSource(read: SwarmRead, label: string): SwarmRead {
+  const open = `${read.n} events within ${read.radiusKm} km`;
+  const next = `${read.n} events from ${label}, inside ${read.radiusKm} km`;
+  if (read.sentence.includes(open)) read.sentence = read.sentence.replace(open, next);
+  else if (!read.sentence.startsWith(next)) read.sentence = `${next}. ${read.sentence}`;
+  return read;
+}
+
+export async function fetchSwarm(opts: {
+  lat: number;
+  lon: number;
+  time: number;
+  radiusKm?: number;
+  daysBefore?: number;
+}): Promise<SwarmRead> {
+  const radiusKm = opts.radiusKm ?? 15;
+  const daysBefore = opts.daysBefore ?? 7;
+  const startMs = opts.time - daysBefore * 86_400_000;
+  const endMs = Date.now();
+
+  if (inAleutians(opts.lat, opts.lon)) {
+    const events = await fetchAleutianRadius(opts.lat, opts.lon, radiusKm, startMs, endMs);
+    const quakes: SwarmQuake[] = events.map((e) => ({
+      id: e.id,
+      lat: e.lat,
+      lon: e.lon,
+      depthKm: e.depthKm,
+      mag: e.mag,
+      time: e.time,
+      place: e.place,
+      x: 0,
+      y: 0,
+      along: 0,
+    }));
+    const read = tagSource(
+      readSwarm(keepSequence(quakes, opts.time), radiusKm, false),
+      "the Alaska Earthquake Center",
+    );
+    read.authority = "ak";
+    return read;
+  }
+
+  const inWeek = Date.now() - opts.time < WEEK_MS;
+  if (inWeek) {
+    const res = await fetch(WEEK_FEED, { cache: "no-cache" });
+    if (!res.ok) throw new Error(`USGS week feed ${res.status}`);
+    const data = (await res.json()) as { features?: RawFeature[]; metadata?: { count?: number } };
+    const features = data.features ?? [];
+    const quakes = keepSequence(toQuakes(features, opts.lat, opts.lon, radiusKm), opts.time);
+    const read = tagSource(readSwarm(quakes, radiusKm, false), "the USGS week feed");
+    read.authority = "usgs";
+    return read;
+  }
+
+  const start = new Date(startMs).toISOString().slice(0, 19);
+  const end = new Date(endMs).toISOString().slice(0, 19);
+  const url = new URL("https://earthquake.usgs.gov/fdsnws/event/1/query");
+  url.searchParams.set("format", "geojson");
+  url.searchParams.set("latitude", String(opts.lat));
+  url.searchParams.set("longitude", String(opts.lon));
+  url.searchParams.set("maxradiuskm", String(radiusKm));
+  url.searchParams.set("starttime", start);
+  url.searchParams.set("endtime", end);
+  url.searchParams.set("orderby", "time");
+  url.searchParams.set("limit", "2000");
+  const res = await fetch(url.toString(), { cache: "no-cache" });
+  if (!res.ok) throw new Error(`USGS catalog ${res.status}`);
+  const data = (await res.json()) as { features?: RawFeature[] };
+  const features = data.features ?? [];
+  const read = readSwarm(
+    keepSequence(toQuakes(features, opts.lat, opts.lon, radiusKm), opts.time),
+    radiusKm,
+    features.length >= 2000,
+  );
+  read.authority = "usgs";
+  return read;
 }

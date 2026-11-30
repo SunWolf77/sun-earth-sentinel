@@ -1,10 +1,12 @@
+import { fetchAleutianWeek, inAleutians } from "@/lib/feeds/alaskaCatalog";
+
 /**
  * A patch is many small events in one place.
  * The ledger only records what a patch did after we had already seen it.
  * That count is not a forecast.
  */
 
-const FEED = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson";
+const FEED = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_week.geojson";
 const KEY = "ses_swarm_patches_v1";
 const MAX = 40;
 
@@ -20,6 +22,7 @@ export type DetectedPatch = {
   /** Largest event, so a click can select that quake rather than the centroid. */
   eventLat: number;
   eventLon: number;
+  radiusKm: number;
 };
 
 export type PatchRecord = DetectedPatch & {
@@ -37,7 +40,10 @@ type Raw = {
 };
 
 function km(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const x = (lon2 - lon1) * 111.195 * Math.cos((((lat1 + lat2) / 2) * Math.PI) / 180);
+  let dlon = lon2 - lon1;
+  if (dlon > 180) dlon -= 360;
+  if (dlon < -180) dlon += 360;
+  const x = dlon * 111.195 * Math.cos((((lat1 + lat2) / 2) * Math.PI) / 180);
   const y = (lat2 - lat1) * 111.195;
   return Math.hypot(x, y);
 }
@@ -93,6 +99,54 @@ export function detectPatches(
       depth,
       eventLat,
       eventLon,
+      radiusKm,
+    });
+    if (patches.length >= 8) break;
+  }
+  return patches;
+}
+
+/** A mainshock and its aftershocks, spread wider than a tight micro-patch. */
+export function detectSequences(
+  events: { id: string; lat: number; lon: number; depth: number; mag: number | null; time: number; place: string }[],
+  radiusKm = 80,
+  minMag = 4,
+  minSeed = 5.5,
+  minCount = 3,
+): DetectedPatch[] {
+  const usable = events.filter((e) => e.mag != null && e.mag >= minMag);
+  const seeds = usable
+    .filter((e) => (e.mag ?? 0) >= minSeed)
+    .sort((a, b) => (b.mag ?? 0) - (a.mag ?? 0));
+  const patches: DetectedPatch[] = [];
+  for (const seed of seeds) {
+    const neigh = usable.filter(
+      (o) =>
+        km(seed.lat, seed.lon, o.lat, o.lon) <= radiusKm &&
+        o.time >= seed.time - 48 * 3_600_000,
+    );
+    if (neigh.length < minCount) continue;
+    let lat = 0;
+    let lon = 0;
+    for (const p of neigh) {
+      lat += p.lat;
+      lon += p.lon;
+    }
+    lat /= neigh.length;
+    lon /= neigh.length;
+    if (patches.some((p) => km(p.lat, p.lon, lat, lon) < radiusKm)) continue;
+    patches.push({
+      id: seed.id,
+      lat,
+      lon,
+      place: seed.place || "Sequence",
+      n: neigh.length,
+      magMax: seed.mag,
+      time: seed.time,
+      depth: seed.depth,
+      eventLat: seed.lat,
+      eventLon: seed.lon,
+      radiusKm,
     });
     if (patches.length >= 8) break;
   }
@@ -152,9 +206,7 @@ export function recordPatches(found: DetectedPatch[], now = Date.now()): PatchRe
 
 export function tallyLine(rows: PatchRecord[]): string {
   const checked = rows.filter((r) => r.grew != null);
-  if (!checked.length) {
-    return "Nothing has been checked a day later yet. A later scan can only count what already happened. It is not a forecast.";
-  }
+  if (!checked.length) return "";
   const grew = checked.filter((r) => r.grew).length;
   return `${grew} of ${checked.length} patches we had already seen were larger a day later. That is a count of the past, not a forecast.`;
 }
@@ -163,9 +215,67 @@ function patchKey(lat: number, lon: number): string {
   return `${lat.toFixed(1)},${lon.toFixed(1)}`;
 }
 
+function sequenceRadius(mag: number | null): number {
+  if (mag == null) return 15;
+  if (mag >= 7) return 200;
+  if (mag >= 6) return 120;
+  if (mag >= 5.5) return 80;
+  return 15;
+}
+
+/** Largest shock owns everything near it from 48 hours before it through now. */
+function claimSequences(
+  events: { id: string; lat: number; lon: number; depth: number; mag: number | null; time: number; place: string }[],
+): DetectedPatch[] {
+  const seeds = events
+    .filter((e) => (e.mag ?? 0) >= 5.5)
+    .sort((a, b) => (b.mag ?? 0) - (a.mag ?? 0) || b.time - a.time);
+  const claimed = new Set<string>();
+  const patches: DetectedPatch[] = [];
+  for (const seed of seeds) {
+    if (claimed.has(seed.id)) continue;
+    const radiusKm = sequenceRadius(seed.mag);
+    const start = seed.time - 48 * 3_600_000;
+    const neigh = events.filter(
+      (o) => o.time >= start && km(seed.lat, seed.lon, o.lat, o.lon) <= radiusKm,
+    );
+    if (neigh.length < 3) continue;
+    for (const o of neigh) claimed.add(o.id);
+    let lat = 0;
+    let lon = 0;
+    for (const p of neigh) {
+      lat += p.lat;
+      lon += p.lon;
+    }
+    lat /= neigh.length;
+    lon /= neigh.length;
+    patches.push({
+      id: seed.id,
+      lat,
+      lon,
+      place: seed.place || "Sequence",
+      n: neigh.length,
+      magMax: seed.mag,
+      time: seed.time,
+      depth: seed.depth,
+      eventLat: seed.lat,
+      eventLon: seed.lon,
+      radiusKm,
+    });
+    if (patches.length >= 8) break;
+  }
+  const leftover = events.filter((e) => !claimed.has(e.id));
+  for (const tight of detectPatches(leftover)) {
+    if (patches.some((p) => km(p.lat, p.lon, tight.lat, tight.lon) < p.radiusKm)) continue;
+    patches.push(tight);
+    if (patches.length >= 8) break;
+  }
+  return patches;
+}
+
 export async function fetchDayPatches(): Promise<DetectedPatch[]> {
   const res = await fetch(`${FEED}?_=${Date.now()}`, { cache: "no-store" });
-  if (!res.ok) throw new Error(`USGS day catalog ${res.status}`);
+  if (!res.ok) throw new Error(`USGS week catalog ${res.status}`);
   const data = (await res.json()) as { features?: Raw[] };
   const events = [];
   for (const f of data.features ?? []) {
@@ -184,5 +294,22 @@ export async function fetchDayPatches(): Promise<DetectedPatch[]> {
       place: f.properties?.place || "",
     });
   }
-  return detectPatches(events);
+  const ak = await fetchAleutianWeek().catch(() => []);
+  const kept = ak.length
+    ? events.filter((e) => !inAleutians(e.lat, e.lon))
+    : events;
+  if (ak.length) {
+    for (const e of ak) {
+      kept.push({
+        id: e.id,
+        lat: e.lat,
+        lon: e.lon,
+        depth: e.depthKm,
+        mag: e.mag,
+        time: e.time,
+        place: e.place,
+      });
+    }
+  }
+  return claimSequences(kept);
 }
