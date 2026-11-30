@@ -87,7 +87,10 @@ function median(values: number[]): number {
 
 function sequenceNote(points: SwarmQuake[]): string {
   if (points.length < 12) return "";
-  const sorted = [...points].sort((a, b) => a.time - b.time);
+  const layout = layoutOf(points);
+  const sorted = [...layout.core].sort((a, b) => a.time - b.time);
+  if (sorted.length < 8) return layout.lead;
+
   const hours = (sorted[sorted.length - 1]!.time - sorted[0]!.time) / 3_600_000;
   let peak = 1;
   let i = 0;
@@ -99,18 +102,20 @@ function sequenceNote(points: SwarmQuake[]): string {
   const span = hours < 48 ? `${Math.max(1, Math.round(hours))} hours` : `${(hours / 24).toFixed(1)} days`;
   const burst =
     peak >= 8 && peak >= meanPerHour * 3
-      ? `The busiest hour has ${peak} events. The rest of the window is much quieter.`
-      : `No single hour stands far above the rest. The busiest has ${peak}.`;
+      ? `The busiest hour in the patch has ${peak} events. The rest of that window is quieter.`
+      : `No single hour in the patch stands far above the rest. The busiest has ${peak}.`;
 
-  const knots = twoKnots(points);
+  const knots = twoKnots(layout.core);
   const knotsBit =
-    knots && knots.km >= 1.2
-      ? `Two knots sit ${knots.km.toFixed(1)} km apart, ${knots.n1} and ${knots.n2} events.`
-      : "One patch, not two separate knots.";
+    layout.lead
+      ? ""
+      : knots && knots.km >= 1.2
+        ? `Two knots sit ${knots.km.toFixed(1)} km apart, ${knots.n1} and ${knots.n2} events.`
+        : "One patch, not two separate knots.";
 
   const cut = Math.floor(sorted.length * 0.75);
-  const older = sorted.slice(0, cut);
-  const newer = sorted.slice(cut);
+  const older = sorted.slice(0, Math.max(1, cut));
+  const newer = sorted.slice(Math.max(1, cut));
   const cen = (arr: SwarmQuake[]) => {
     let x = 0;
     let y = 0;
@@ -124,11 +129,59 @@ function sequenceNote(points: SwarmQuake[]): string {
   const b = cen(newer);
   const shift = Math.hypot(b.x - a.x, b.y - a.y);
   const step =
-    shift >= 0.6
-      ? `The newest quarter has stepped ${shift.toFixed(1)} km toward ${Math.round(bearing(b.x - a.x, b.y - a.y))}°.`
-      : "The newest events are still inside the same patch.";
+    newer.length >= 3 && shift >= 4
+      ? `Inside the patch, the newest quarter sits ${shift.toFixed(0)} km toward ${Math.round(bearing(b.x - a.x, b.y - a.y))}°.`
+      : "The newest events are still inside that same patch.";
 
-  return `The sequence runs ${span}. ${burst} ${knotsBit} ${step}`;
+  return [layout.lead, `The patch runs ${span}.`, burst, knotsBit, step].filter(Boolean).join(" ");
+}
+
+/**
+ * The search box is not the patch. A large origin, or one earlier event,
+ * can sit tens of kilometres from the tight group and still fall inside the box.
+ */
+function layoutOf(points: SwarmQuake[]): { lead: string; core: SwarmQuake[] } {
+  const main = points.reduce((a, b) => ((b.mag ?? -9) > (a.mag ?? -9) ? b : a));
+  const rest = points.filter((p) => p.id !== main.id);
+  if (rest.length < 8) return { lead: "", core: points };
+  let cx = 0;
+  let cy = 0;
+  for (const p of rest) {
+    cx += p.x;
+    cy += p.y;
+  }
+  cx /= rest.length;
+  cy /= rest.length;
+  const away = (p: SwarmQuake) => Math.hypot(p.x - cx, p.y - cy);
+  const ranked = [...rest].sort((a, b) => away(a) - away(b));
+  const p75 = away(ranked[Math.floor(ranked.length * 0.75)]!);
+  const gate = Math.max(40, p75 * 2);
+  const outside = rest.filter((p) => away(p) > gate);
+  const core = rest.filter((p) => away(p) <= gate);
+  const mainD = Math.hypot(main.x - cx, main.y - cy);
+  const bits: string[] = [];
+  if (mainD > gate) {
+    const deg = Math.round(bearing(cx - main.x, cy - main.y));
+    bits.push(
+      `The M${(main.mag ?? 0).toFixed(1)} origin sits ${mainD.toFixed(0)} km from the aftershock patch, toward ${deg}°. The patch is the tight group, not that origin.`,
+    );
+  } else {
+    core.push(main);
+  }
+  if (outside.length) {
+    const far = [...outside].sort((a, b) => away(b) - away(a))[0]!;
+    const hours = Math.round((main.time - far.time) / 3_600_000);
+    const when =
+      hours >= 2
+        ? `, ${hours} h before the largest shock`
+        : hours <= -2
+          ? `, ${-hours} h after the largest shock`
+          : "";
+    bits.push(
+      `${outside.length === 1 ? "One event is" : `${outside.length} events are`} outside that patch. The farthest is M${far.mag != null ? far.mag.toFixed(1) : "–"} at ${far.depthKm.toFixed(0)} km depth, ${away(far).toFixed(0)} km from the patch${when}. It is in the search box, not in the patch.`,
+    );
+  }
+  return { lead: bits.join(" "), core: core.length >= 8 ? core : points };
 }
 
 function twoKnots(points: SwarmQuake[]): { km: number; n1: number; n2: number } | null {

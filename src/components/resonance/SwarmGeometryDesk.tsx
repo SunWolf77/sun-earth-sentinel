@@ -422,6 +422,10 @@ export function SwarmGeometryDesk() {
 }
 
 function plainRead(read: SwarmRead): string {
+  if (read.sequence.includes("aftershock patch")) {
+    const lead = read.sequence.split(/(?<=\.)\s/)[0] ?? read.sequence;
+    return `${lead} ${read.n} catalog events are inside the search box. Median depth ${read.depthMedian.toFixed(1)} km. Not a fault name, and not a forecast.`;
+  }
   const round = read.axisRatio != null && read.axisRatio < 1.4;
   const stayed = read.alongTimeR == null || Math.abs(read.alongTimeR) < 0.45;
   const shape = round ? "one patch, not a line" : "the shape measured on the plot";
