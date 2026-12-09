@@ -339,6 +339,7 @@ export function SwarmGeometryDesk() {
             Aleutians use the Alaska Earthquake Center catalog, not the USGS preferred point.
             From 48 hours before the largest shock through now. An M7 keeps 200 km.
             The rate line says whether the count is falling, holding, or rising, and a next-day range if that pace continues.
+            The run is kept from its first event. It stays listed until a week passes with nothing in the patch.
           </p>
         </div>
         <button
@@ -419,6 +420,11 @@ export function SwarmGeometryDesk() {
             </button>
           </div>
           {read.n >= 5 && !full && <SwarmStage read={read} />}
+          {read.onset != null && read.latest != null && (
+            <p className="text-[0.68rem] leading-snug text-muted">
+              From {new Date(read.onset).toISOString().slice(0, 10)} through {new Date(read.latest).toISOString().slice(0, 10)}. The start stays in the count. A week with no events in the patch is what ends it.
+            </p>
+          )}
           <RateBlock rate={read.rate} />
           <details className="text-[0.72rem] leading-relaxed text-muted">
             <summary className="cursor-pointer text-[0.68rem] text-dim">What the points show</summary>

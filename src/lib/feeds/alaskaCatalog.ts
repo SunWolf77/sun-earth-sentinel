@@ -68,9 +68,9 @@ async function getFeatures(params: Record<string, string>): Promise<RawFeature[]
   return data.features ?? [];
 }
 
-/** Reviewed Aleutian events for the past 8 days. Two boxes, one per side of the dateline. */
-export async function fetchAleutianWeek(): Promise<AkEvent[]> {
-  const start = iso(Date.now() - 8 * 86_400_000);
+/** Reviewed Aleutian events. Two boxes, one per side of the dateline. Default is 8 days. */
+export async function fetchAleutianWeek(days = 8): Promise<AkEvent[]> {
+  const start = iso(Date.now() - days * 86_400_000);
   const end = iso(Date.now());
   const boxes = [
     { minlatitude: "49", maxlatitude: "56", minlongitude: "165", maxlongitude: "180" },

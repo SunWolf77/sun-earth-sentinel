@@ -6,7 +6,7 @@ const MAX_LAT = 34.15;
 const MIN_LON = -118.95;
 const MAX_LON = -118.15;
 
-export const SOCAL_SPAN_MS = 16 * 86_400_000;
+export const SOCAL_SPAN_MS = 30 * 86_400_000;
 
 export function inSocalSwarm(lat: number, lon: number): boolean {
   return lat >= MIN_LAT && lat <= MAX_LAT && lon >= MIN_LON && lon <= MAX_LON;

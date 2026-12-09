@@ -1,4 +1,5 @@
 import { fetchAleutianWeek, inAleutians } from "@/lib/feeds/alaskaCatalog";
+import { fetchSocalSwarm } from "@/lib/feeds/socalSwarm";
 
 /**
  * A patch is many small events in one place.
@@ -6,7 +7,7 @@ import { fetchAleutianWeek, inAleutians } from "@/lib/feeds/alaskaCatalog";
  * That count is not a forecast.
  */
 
-const FEED = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_week.geojson";
+const FEED = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_month.geojson";
 const KEY = "ses_swarm_patches_v1";
 const MAX = 40;
 
@@ -23,6 +24,8 @@ export type DetectedPatch = {
   eventLat: number;
   eventLon: number;
   radiusKm: number;
+  /** Newest event in the run. The list keeps the swarm until this is a week old. */
+  lastTime: number;
 };
 
 export type PatchRecord = DetectedPatch & {
@@ -48,15 +51,68 @@ function km(lat1: number, lon1: number, lat2: number, lon2: number): number {
   return Math.hypot(x, y);
 }
 
+type Ev = { id: string; lat: number; lon: number; depth: number; mag: number | null; time: number; place: string };
+
+function gridEvents(events: Ev[], cellDeg = 0.5): Map<string, Ev[]> {
+  const cells = new Map<string, Ev[]>();
+  for (const ev of events) {
+    const key = `${Math.floor(ev.lat / cellDeg)},${Math.floor(ev.lon / cellDeg)}`;
+    const arr = cells.get(key);
+    if (arr) arr.push(ev);
+    else cells.set(key, [ev]);
+  }
+  return cells;
+}
+
+function nearEvents(cells: Map<string, Ev[]>, lat: number, lon: number, radiusKm: number, cellDeg = 0.5): Ev[] {
+  const dlat = radiusKm / 111;
+  const dlon = radiusKm / (111 * Math.cos((lat * Math.PI) / 180) || 1);
+  const i0 = Math.floor((lat - dlat) / cellDeg);
+  const i1 = Math.floor((lat + dlat) / cellDeg);
+  const j0 = Math.floor((lon - dlon) / cellDeg);
+  const j1 = Math.floor((lon + dlon) / cellDeg);
+  const out: Ev[] = [];
+  for (let i = i0; i <= i1; i++) {
+    for (let j = j0; j <= j1; j++) {
+      const arr = cells.get(`${i},${j}`);
+      if (arr) out.push(...arr);
+    }
+  }
+  return out;
+}
+
+/** Same run: walk across quiet gaps of up to 3 days. A longer gap is a different swarm. */
+function heldNear(events: Ev[], seed: Ev, gapMs = 3 * 86_400_000): Ev[] {
+  const ids = new Set<string>([seed.id]);
+  let minT = seed.time;
+  let maxT = seed.time;
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const ev of events) {
+      if (ids.has(ev.id)) continue;
+      if (ev.time < minT - gapMs || ev.time > maxT + gapMs) continue;
+      ids.add(ev.id);
+      if (ev.time < minT) minT = ev.time;
+      if (ev.time > maxT) maxT = ev.time;
+      changed = true;
+    }
+  }
+  return events.filter((ev) => ids.has(ev.id));
+}
+
 export function detectPatches(
-  events: { id: string; lat: number; lon: number; depth: number; mag: number | null; time: number; place: string }[],
+  events: Ev[],
   radiusKm = 15,
   minCount = 8,
 ): DetectedPatch[] {
+  const cells = gridEvents(events);
   const ranked = events
     .map((ev) => ({
       ev,
-      neigh: events.filter((o) => km(ev.lat, ev.lon, o.lat, o.lon) <= radiusKm),
+      neigh: nearEvents(cells, ev.lat, ev.lon, radiusKm).filter(
+        (o) => km(ev.lat, ev.lon, o.lat, o.lon) <= radiusKm,
+      ),
     }))
     .filter((c) => c.neigh.length >= minCount)
     .sort((a, b) => b.neigh.length - a.neigh.length);
@@ -71,9 +127,11 @@ export function detectPatches(
     let id = c.ev.id;
     let eventLat = c.ev.lat;
     let eventLon = c.ev.lon;
+    let lastTime = c.ev.time;
     for (const p of c.neigh) {
       lat += p.lat;
       lon += p.lon;
+      if (p.time > lastTime) lastTime = p.time;
       if (p.mag != null && p.mag > magMax) {
         magMax = p.mag;
         when = p.time;
@@ -100,6 +158,7 @@ export function detectPatches(
       eventLat,
       eventLon,
       radiusKm,
+      lastTime,
     });
     if (patches.length >= 8) break;
   }
@@ -147,6 +206,7 @@ export function detectSequences(
       eventLat: seed.lat,
       eventLon: seed.lon,
       radiusKm,
+      lastTime: neigh.reduce((max, p) => Math.max(max, p.time), seed.time),
     });
     if (patches.length >= 8) break;
   }
@@ -219,33 +279,34 @@ function sequenceRadius(mag: number | null): number {
   if (mag == null) return 15;
   if (mag >= 7) return 200;
   if (mag >= 6) return 120;
-  if (mag >= 5.5) return 80;
+  if (mag >= 5) return 40;
   return 15;
 }
 
-/** Largest shock owns everything near it from 48 hours before it through now. */
-function claimSequences(
-  events: { id: string; lat: number; lon: number; depth: number; mag: number | null; time: number; place: string }[],
-): DetectedPatch[] {
+/** Largest shock owns the connected run, including events from before it, until the swarm goes quiet. */
+function claimSequences(events: Ev[]): DetectedPatch[] {
+  const cells = gridEvents(events);
   const seeds = events
-    .filter((e) => (e.mag ?? 0) >= 5.5)
+    .filter((e) => (e.mag ?? 0) >= 5)
     .sort((a, b) => (b.mag ?? 0) - (a.mag ?? 0) || b.time - a.time);
   const claimed = new Set<string>();
   const patches: DetectedPatch[] = [];
   for (const seed of seeds) {
     if (claimed.has(seed.id)) continue;
     const radiusKm = sequenceRadius(seed.mag);
-    const start = seed.time - 48 * 3_600_000;
-    const neigh = events.filter(
-      (o) => o.time >= start && km(seed.lat, seed.lon, o.lat, o.lon) <= radiusKm,
+    const spatial = nearEvents(cells, seed.lat, seed.lon, radiusKm).filter(
+      (o) => km(seed.lat, seed.lon, o.lat, o.lon) <= radiusKm,
     );
+    const neigh = heldNear(spatial, seed);
     if (neigh.length < 3) continue;
     for (const o of neigh) claimed.add(o.id);
     let lat = 0;
     let lon = 0;
+    let lastTime = seed.time;
     for (const p of neigh) {
       lat += p.lat;
       lon += p.lon;
+      if (p.time > lastTime) lastTime = p.time;
     }
     lat /= neigh.length;
     lon /= neigh.length;
@@ -261,13 +322,21 @@ function claimSequences(
       eventLat: seed.lat,
       eventLon: seed.lon,
       radiusKm,
+      lastTime,
     });
     if (patches.length >= 8) break;
   }
-  const leftover = events.filter((e) => !claimed.has(e.id));
+  const recentCut = Date.now() - 14 * 86_400_000;
+  const leftover = events.filter((e) => !claimed.has(e.id) && e.time >= recentCut);
   for (const tight of detectPatches(leftover)) {
     if (patches.some((p) => km(p.lat, p.lon, tight.lat, tight.lon) < p.radiusKm)) continue;
-    patches.push(tight);
+    const spatial = nearEvents(cells, tight.eventLat, tight.eventLon, tight.radiusKm).filter(
+      (o) => km(tight.eventLat, tight.eventLon, o.lat, o.lon) <= tight.radiusKm,
+    );
+    const seed = spatial.find((o) => o.id === tight.id) ?? spatial[0];
+    const held = seed ? heldNear(spatial, seed) : [];
+    const lastTime = held.reduce((max, p) => Math.max(max, p.time), tight.lastTime);
+    patches.push(held.length >= tight.n ? { ...tight, n: held.length, lastTime } : { ...tight, lastTime });
     if (patches.length >= 8) break;
   }
   return patches;
@@ -275,7 +344,7 @@ function claimSequences(
 
 export async function fetchDayPatches(): Promise<DetectedPatch[]> {
   const res = await fetch(`${FEED}?_=${Date.now()}`, { cache: "no-store" });
-  if (!res.ok) throw new Error(`USGS week catalog ${res.status}`);
+  if (!res.ok) throw new Error(`USGS month catalog ${res.status}`);
   const data = (await res.json()) as { features?: Raw[] };
   const events = [];
   for (const f of data.features ?? []) {
@@ -294,7 +363,8 @@ export async function fetchDayPatches(): Promise<DetectedPatch[]> {
       place: f.properties?.place || "",
     });
   }
-  const ak = await fetchAleutianWeek().catch(() => []);
+  const ak = await fetchAleutianWeek(30).catch(() => []);
+  const socal = await fetchSocalSwarm().catch(() => null);
   const kept = ak.length
     ? events.filter((e) => !inAleutians(e.lat, e.lon))
     : events;
@@ -311,5 +381,41 @@ export async function fetchDayPatches(): Promise<DetectedPatch[]> {
       });
     }
   }
-  return claimSequences(kept);
+  const seen = new Set(kept.map((e) => e.id));
+  for (const f of socal?.features ?? []) {
+    const c = f.geometry?.coordinates;
+    const time = f.properties?.time ?? null;
+    if (!c || c.length < 2 || time == null) continue;
+    const id = String(f.id ?? `${c[1]},${c[0]},${time}`);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    kept.push({
+      id,
+      lat: c[1]!,
+      lon: c[0]!,
+      depth: Number.isFinite(c[2]) ? c[2]! : 0,
+      mag: f.properties?.mag ?? null,
+      time,
+      place: f.properties?.place || "",
+    });
+  }
+  return keepActive(claimSequences(kept));
+}
+
+const QUIET_MS = 7 * 86_400_000;
+
+/** Still listed while any event in the patch is newer than a week. A week of nothing drops it. */
+function keepActive(found: DetectedPatch[], now = Date.now()): DetectedPatch[] {
+  const live = found.filter((p) => p.lastTime >= now - QUIET_MS);
+  const seen = new Set(live.map((p) => patchKey(p.lat, p.lon)));
+  for (const old of loadPatchLedger()) {
+    const key = patchKey(old.lat, old.lon);
+    if (seen.has(key)) continue;
+    const last = old.lastTime ?? old.time;
+    if (now - last >= QUIET_MS) continue;
+    if (now - old.firstSeen > 120 * 86_400_000) continue;
+    seen.add(key);
+    live.push(old);
+  }
+  return live.slice(0, 8);
 }
