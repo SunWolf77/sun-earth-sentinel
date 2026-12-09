@@ -38,7 +38,7 @@ import { SuptOnboarding } from "@/components/ops/SuptOnboarding";
 import { OfflineBanner } from "@/components/ops/OfflineBanner";
 import { CatalogNoticeBanner } from "@/components/ops/CatalogNoticeBanner";
 import { EruptionNoticeBanner } from "@/components/ops/EruptionNoticeBanner";
-import { CollapsibleTabs, SectionToggle, useSectionOpen } from "@/components/ops/CollapsibleTabs";
+import { SectionToggle, useSectionOpen } from "@/components/ops/CollapsibleTabs";
 import { MobileAppTabs, APP_TABS } from "@/components/ops/MobileAppTabs";
 import { MobileMapChrome } from "@/components/ops/MobileMapChrome";
 import { VolcanoAlertsBar } from "@/components/map/VolcanoAlertsBar";
@@ -819,7 +819,7 @@ function ObservatoryApp() {
         } ${isMobile ? "ww-header--mobile" : ""}`}
       >
         <div className="ww-header__primary flex min-w-0 flex-nowrap items-center gap-1 px-1.5 py-0.5 sm:gap-1.5 sm:px-2.5">
-          <div className="ww-header__brand min-w-0 flex-1 overflow-hidden">
+          <div className="ww-header__brand min-w-0 shrink-0 overflow-hidden">
             <h1 className="flex min-w-0 items-baseline gap-2 truncate text-[0.78rem] font-semibold leading-none tracking-tight text-fg">
               <span className="shrink-0">
                 <span className="sm:hidden">SES</span>
@@ -840,19 +840,31 @@ function ObservatoryApp() {
             </h1>
           </div>
 
-          <div className="hidden shrink-0 sm:!block">
-            <CollapsibleTabs
-              dense
-              label="View"
-              storageKey="ww_main_tabs_open"
-              value={tab}
-              onChange={(id) => setTab(id as typeof tab)}
-              tabs={APP_TABS.map(({ id, label }) => ({
-                id,
-                label,
-              }))}
-            />
-          </div>
+          <nav
+            className="ww-tablist ww-tablist--inline"
+            role="tablist"
+            aria-label="Main sections"
+          >
+            {APP_TABS.map(({ id, label, Icon }) => {
+              const on = tab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  id={`tab-${id}`}
+                  aria-selected={on}
+                  aria-controls={`panel-${id}`}
+                  title={label}
+                  onClick={() => setTab(id)}
+                  className={`ww-tab ${on ? "ww-tab--active" : ""}`}
+                >
+                  <Icon className="h-3.5 w-3.5" aria-hidden />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </nav>
           {tab === "live" && (
             <SectionToggle open={desksOpen} onClick={toggleDesks} dense closedLabel="Desks" />
           )}

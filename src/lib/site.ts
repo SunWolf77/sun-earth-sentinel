@@ -147,8 +147,9 @@ export const PRODUCTION_ORIGIN = "https://wolfwatch.site";
  * 1.39.79: The swarm map expands to the screen and minimises back into the folder. The write-up sits behind the picture.
  * 1.39.80: Expand is one switch. The full view is a grid: satellite map on the wide side, depth on the narrow side.
  * 1.39.81: The expanded swarm sits above the header, with Minimise in view. The depth caption is no longer stretched.
+ * 1.39.82: Desktop header is five named tabs. Solar, Live Map, Rhythm, Charts, About. Not a menu.
  */
-export const APP_VERSION = "1.39.81";
+export const APP_VERSION = "1.39.82";
 
 
 

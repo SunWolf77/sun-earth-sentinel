@@ -2654,6 +2654,10 @@
     0 0 14px rgba(34, 211, 238, 0.14) !important;
 }
 .ww-header .ww-tablist--inline {
+  display: flex !important;
+  flex: 1 1 auto;
+  justify-content: center;
+  min-width: 0;
   gap: 0.4rem !important;
 }
 @media (max-width: 640px) {
