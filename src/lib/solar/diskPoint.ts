@@ -21,7 +21,7 @@ export function diskXY(
   at: number,
   geom: { cx: number; cy: number; r: number },
 ): { x: number; y: number } | null {
-  if (lon > 90 || lon < -90) return null;
+  if (lon > 90 || lon < -100) return null;
   const b0 = solarB0(at);
   const la = (lat * Math.PI) / 180;
   const lo = (lon * Math.PI) / 180;

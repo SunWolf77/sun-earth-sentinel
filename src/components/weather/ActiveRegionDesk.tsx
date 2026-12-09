@@ -215,7 +215,7 @@ function SunDisk({
 
 export function ActiveRegionDesk({ regions, observed }: { regions: ActiveRegion[]; observed?: string | null }) {
   const listed = regions
-    .filter((r) => r.lon <= 90 && r.lon >= -90 && (haleRank(r.hale) > 0 || r.cProb > 0 || r.mProb > 0 || r.xProb > 0))
+    .filter((r) => r.lon <= 90 && r.lon >= -100 && (haleRank(r.hale) > 0 || r.cProb > 0 || r.mProb > 0 || r.xProb > 0))
     .sort((a, b) => a.region - b.region);
   const shown = listed.slice(0, 12);
   const delta = shown.find((r) => r.reachedDelta);

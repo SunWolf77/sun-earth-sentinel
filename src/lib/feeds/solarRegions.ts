@@ -106,7 +106,7 @@ export function haleLabel(h: HaleCode): string {
 
 /** SWPC longitude: positive is east, negative is west. 0 faces Earth. */
 export function earthPhase(lon: number): { phase: EarthPhase; label: string; clause: string } {
-  if (lon > 90 || lon < -90) {
+  if (lon > 90 || lon < -100) {
     return { phase: "off", label: "Off the Earth disk", clause: "off the Earth-facing disk" };
   }
   if (lon > 45) {
