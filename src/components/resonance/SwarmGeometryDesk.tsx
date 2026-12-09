@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Expand, Loader2, Map as MapIcon, Minimize2, Pause, Play } from "lucide-react";
 import { useObservatory } from "@/store/observatory";
@@ -10,6 +10,7 @@ import {
   tallyLine,
   type DetectedPatch,
 } from "@/lib/seismology/swarmDetect";
+import { takeSwarmRequest } from "@/lib/map/swarmRequest";
 
 function magLabel(m: number | null): string {
   return m != null && Number.isFinite(m) ? `M${m.toFixed(1)}` : "M–";
@@ -306,6 +307,19 @@ export function SwarmGeometryDesk() {
 
   const stale = read != null && forId !== picked?.id;
 
+  const runAtRef = useRef(runAt);
+  runAtRef.current = runAt;
+  useEffect(() => {
+    const go = () => {
+      const pin = takeSwarmRequest();
+      if (!pin?.time) return;
+      void runAtRef.current(pin.eventLat, pin.eventLon, pin.time, pin.id, pin.magMax);
+    };
+    go();
+    window.addEventListener("ww-swarm-analyse", go);
+    return () => window.removeEventListener("ww-swarm-analyse", go);
+  }, []);
+
   useEffect(() => {
     if (!full) return;
     const onKey = (e: KeyboardEvent) => {
@@ -321,7 +335,7 @@ export function SwarmGeometryDesk() {
         <div className="min-w-0">
           <h3 className="text-sm font-semibold text-fg">Swarm geometry</h3>
           <p className="mt-0.5 text-[0.65rem] leading-snug text-dim">
-            One sequence, not one row per day or per aftershock.
+            One sequence, not one row per day or per aftershock. The live map marks it as an earthquake swarm.
             Aleutians use the Alaska Earthquake Center catalog, not the USGS preferred point.
             From 48 hours before the largest shock through now. An M7 keeps 200 km.
             A patch is only a detection. The day-later count is what already happened, not a forecast.
@@ -354,7 +368,7 @@ export function SwarmGeometryDesk() {
       )}
       {picked && (
         <p className="mt-2 text-[0.68rem] text-muted">
-          Center: {magLabel(picked.mag)} · {picked.place}
+          Center: Earthquake swarm · {magLabel(picked.mag)} · {picked.place}
         </p>
       )}
       {err && <p className="mt-2 text-[0.68rem] text-danger">{err}</p>}
@@ -369,7 +383,7 @@ export function SwarmGeometryDesk() {
                 className="flex w-full items-baseline justify-between gap-2 rounded px-1.5 py-1 text-left text-[0.68rem] text-muted hover:bg-primary/10"
               >
                 <span className="min-w-0 truncate">
-                  {p.n} events · {p.magMax != null ? `M${p.magMax.toFixed(1)}` : "M–"} · {p.radiusKm} km · {p.place}
+                  Earthquake swarm · {p.n} events · {p.magMax != null ? `M${p.magMax.toFixed(1)}` : "M–"} · {p.radiusKm} km · {p.place}
                 </span>
                 <span className="shrink-0 font-mono text-[0.6rem] text-dim">open</span>
               </button>
@@ -425,7 +439,7 @@ export function SwarmGeometryDesk() {
             <div className="flex shrink-0 items-center justify-between gap-3">
               <div className="min-w-0">
                 <h2 className="truncate text-sm font-semibold text-primary">
-                  {picked ? `${magLabel(picked.mag)} · ${picked.place}` : "Swarm"}
+                  {picked ? `Earthquake swarm · ${magLabel(picked.mag)} · ${picked.place}` : "Earthquake swarm"}
                 </h2>
                 <p className="mt-0.5 text-[0.68rem] text-muted">
                   {read.n} in {read.radiusKm} km · {read.nM3} M3+ · {read.nM4} M4+ · long axis {read.axisRatio != null ? `${read.axisRatio.toFixed(1)}×` : "—"} · median depth {read.depthMedian.toFixed(1)} km

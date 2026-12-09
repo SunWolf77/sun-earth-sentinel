@@ -20,6 +20,8 @@ import {
   eventPageUrl,
 } from "@/lib/seismology/shakemap";
 import { BASEMAP_STYLES } from "@/lib/feeds/mapStyles";
+import { loadSwarmPins, type SwarmPin } from "@/lib/map/swarmPins";
+import { requestSwarmAnalyse } from "@/lib/map/swarmRequest";
 import { pointInBounds, boundsToPacificLeaflet, toPacificLon, fromPacificLon, pacificLatLng } from "@/lib/geo/bounds";
 import {
   createQuakeHeatLayer,
@@ -303,6 +305,7 @@ export function LiveMap() {
   const nodeLayer = useRef<L.LayerGroup | null>(null);
   const volcLayer = useRef<L.LayerGroup | null>(null);
   const gvpLayer = useRef<L.LayerGroup | null>(null);
+  const swarmLayer = useRef<L.LayerGroup | null>(null);
   const heatLayer = useRef<ReturnType<typeof createQuakeHeatLayer> | null>(null);
   const mmiLayer = useRef<MmiContourLayer | null>(null);
   const plateLayer = useRef<PlateLayerHandle | null>(null);
@@ -310,6 +313,8 @@ export function LiveMap() {
 
   const [pressLabel, setPressLabel] = useState<string | null>(null);
   const [zoomTick, setZoomTick] = useState(0);
+  const [swarmPins, setSwarmPins] = useState<SwarmPin[]>([]);
+  const [shownSwarm, setShownSwarm] = useState<string | null>(null);
   const isMobileMap = useIsMobile();
   const [mapInstance, setMapInstance] = useState<L.Map | null>(null);
   const [showGestureTip, setShowGestureTip] = useState(false);
@@ -439,6 +444,7 @@ export function LiveMap() {
     nodeLayer.current = L.layerGroup().addTo(map);
     volcLayer.current = L.layerGroup().addTo(map);
     gvpLayer.current = L.layerGroup().addTo(map);
+    swarmLayer.current = L.layerGroup().addTo(map);
     mapObj.current = map;
     map.on("zoomend", () => {
       try {
@@ -524,6 +530,96 @@ export function LiveMap() {
       mmiLayer.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    let cancel = false;
+    void loadSwarmPins(eq?.features).then((pins) => {
+      if (!cancel) setSwarmPins(pins);
+    });
+    return () => {
+      cancel = true;
+    };
+  }, [eq?.features]);
+
+  useEffect(() => {
+    const layer = swarmLayer.current;
+    const map = mapObj.current;
+    if (!layer || !map) return;
+    layer.clearLayers();
+    const esc = (s: string) =>
+      s.replace(/[&<>"]/g, (c) =>
+        c === "&" ? "\u0026amp;" : c === "<" ? "\u0026lt;" : c === ">" ? "\u0026gt;" : "\u0026quot;",
+      );
+    for (const pin of swarmPins) {
+      if (shownSwarm === pin.id) {
+        for (const q of pin.quakes) {
+          const mag = q.mag ?? 0;
+          const dot = L.circleMarker(pacificLatLng(q.lat, q.lon), {
+            radius: mag >= 4.5 ? 6 : mag >= 3 ? 4 : 2.5,
+            color: "#082f49",
+            weight: 1,
+            fillColor: mag >= 4.5 ? "#fbbf24" : "#38bdf8",
+            fillOpacity: 0.85,
+            bubblingMouseEvents: false,
+          });
+          dot.bindTooltip(
+            mag ? `M${mag.toFixed(1)} · earthquake swarm` : "Earthquake swarm",
+            { sticky: true, opacity: 0.95 },
+          );
+          layer.addLayer(dot);
+        }
+      }
+      const icon = L.divIcon({
+        className: "ww-swarm-pin",
+        html:
+          '<div style="display:flex;align-items:center;gap:6px;pointer-events:auto">' +
+          '<span style="width:14px;height:14px;border-radius:99px;border:2px solid #67e8f9;background:rgba(34,211,238,.45);box-shadow:0 0 0 6px rgba(34,211,238,.2)"></span>' +
+          '<span style="background:#041018;color:#a5f3fc;border:1px solid #22d3ee;border-radius:999px;padding:3px 8px;font:700 11px/1.2 system-ui,sans-serif;white-space:nowrap">Earthquake swarm</span>' +
+          "</div>",
+        iconSize: [168, 28],
+        iconAnchor: [7, 14],
+        popupAnchor: [70, -12],
+      });
+      const marker = L.marker(pacificLatLng(pin.lat, pin.lon), {
+        icon,
+        keyboard: true,
+        zIndexOffset: 1200,
+        title: `Earthquake swarm · ${pin.place}`,
+      });
+      const mag =
+        pin.magMax != null && Number.isFinite(pin.magMax) ? `M${pin.magMax.toFixed(1)}` : "M–";
+      marker.bindPopup(
+        `<strong style="color:#67e8f9">Earthquake swarm</strong><br/>` +
+          `${esc(pin.place)}<br/>` +
+          `<span style="color:#cbd5e1;font-size:12px">${pin.n} events · largest ${mag}</span><br/>` +
+          `<span style="color:#94a3b8;font-size:11px">The magnitude floor hides most of these. Not a forecast.</span><br/>` +
+          `<button type="button" data-swarm-show style="margin-top:8px;margin-right:6px;cursor:pointer;background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:6px;padding:6px 8px;font-size:12px">Show the quakes</button>` +
+          `<button type="button" data-swarm-analyse style="margin-top:8px;cursor:pointer;background:#083344;color:#a5f3fc;border:1px solid #22d3ee;border-radius:6px;padding:6px 8px;font-size:12px">Search and analyse</button>`,
+      );
+      marker.on("popupopen", () => {
+        const root = marker.getPopup()?.getElement();
+        root?.querySelector("[data-swarm-show]")?.addEventListener(
+          "click",
+          () => {
+            setShownSwarm(pin.id);
+            map.flyTo(pacificLatLng(pin.lat, pin.lon), Math.max(map.getZoom(), 9), { duration: 0.6 });
+          },
+          { once: true },
+        );
+        root?.querySelector("[data-swarm-analyse]")?.addEventListener(
+          "click",
+          () => {
+            requestSwarmAnalyse(pin);
+            map.closePopup();
+          },
+          { once: true },
+        );
+      });
+      layer.addLayer(marker);
+    }
+    if (map.hasLayer(layer)) map.removeLayer(layer);
+    layer.addTo(map);
+  }, [swarmPins, shownSwarm, mapInstance]);
 
   useEffect(() => {
     const map = mapObj.current;

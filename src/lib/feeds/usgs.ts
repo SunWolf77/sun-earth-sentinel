@@ -46,6 +46,8 @@ export type EqFeature = {
     imoEnriched?: boolean;
     geonetEnriched?: boolean;
     geofonEnriched?: boolean;
+    /** Offshore Manhattan Beach sequence, kept under the map magnitude floor. */
+    socalSwarm?: boolean;
     /** Secondary GEOFON Mw when USGS primary kept after spatial match */
     geofonMag?: number | null;
   };

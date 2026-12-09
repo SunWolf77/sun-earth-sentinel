@@ -3231,3 +3231,9 @@
   }
 }
 
+
+.ww-swarm-pin,
+.leaflet-marker-icon.ww-swarm-pin {
+  background: none !important;
+  border: 0 !important;
+}
