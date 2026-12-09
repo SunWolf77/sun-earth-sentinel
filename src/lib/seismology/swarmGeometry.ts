@@ -43,10 +43,30 @@ export type SwarmRead = {
   sentence: string;
   /** Burst, one patch or two, and whether the newest events left it. */
   sequence: string;
+  /** Whether the count is falling, holding, or rising, and a next-day range if that pace holds. */
+  rate: RateRead;
   points: SwarmQuake[];
   /** ak = Alaska Earthquake Center reviewed origins. */
   authority?: "ak" | "usgs";
 };
+
+
+/** fading = the count is dropping. building = the latest window is busier. steady = same pace. soon = not enough time. */
+export type RateCall = "fading" | "steady" | "building" | "soon";
+
+export type RateDay = { label: string; n: number };
+
+export type RateRead = {
+  call: RateCall;
+  headline: string;
+  detail: string;
+  /** Magnitude where the catalog is fullest, already formatted. */
+  floor: string;
+  days: RateDay[];
+};
+
+const LIMIT =
+  "That range is a count of earthquakes if this same pace continues. Earthquakes are the symptom. This does not say how the plates are moving, and it does not say whether a larger shock will happen.";
 
 type RawFeature = {
   id?: string;
@@ -242,6 +262,264 @@ function bearing(ex: number, ey: number): number {
   return (deg + 360) % 360;
 }
 
+const DAY = 86_400_000;
+
+function soonRate(why: string, days: RateDay[] = []): RateRead {
+  return {
+    call: "soon",
+    headline: "Too soon to say if this is building or fading.",
+    detail: `${why} ${LIMIT}`,
+    floor: "",
+    days,
+  };
+}
+
+/** Magnitude where the catalog is fullest: the busiest 0.2 bin, lowered until 15 events remain. */
+function floorMag(mags: number[]): number {
+  if (!mags.length) return 0;
+  const sorted = [...mags].sort((a, b) => a - b);
+  if (mags.length < 20) return sorted[Math.floor(sorted.length * 0.1)]!;
+  const bins = new Map<number, number>();
+  for (const m of mags) {
+    const b = Math.round(m * 5) / 5;
+    bins.set(b, (bins.get(b) ?? 0) + 1);
+  }
+  let best = sorted[0]!;
+  let n = -1;
+  for (const [b, c] of bins) {
+    if (c > n || (c === n && b < best)) {
+      n = c;
+      best = b;
+    }
+  }
+  let mc = best;
+  while (mags.filter((m) => m >= mc - 1e-6).length < 15 && mc > sorted[0]!) {
+    mc = Math.round((mc - 0.2) * 5) / 5;
+  }
+  return mc;
+}
+
+function dayStrip(used: { time: number }[]): RateDay[] {
+  if (used.length < 2) return [];
+  const t0 = used[0]!.time;
+  const t1 = used[used.length - 1]!.time;
+  const bins: RateDay[] = [];
+  if (t1 - t0 < 36 * 3_600_000) {
+    const step = 6 * 3_600_000;
+    for (let t = t0; t <= t1 && bins.length < 12; t += step) {
+      const n = used.filter((p) => p.time >= t && p.time < t + step).length;
+      bins.push({ label: `${String(new Date(t).getUTCHours()).padStart(2, "0")}Z`, n });
+    }
+    return bins;
+  }
+  const start = Date.UTC(new Date(t0).getUTCFullYear(), new Date(t0).getUTCMonth(), new Date(t0).getUTCDate());
+  for (let t = start; t <= t1; t += DAY) {
+    const n = used.filter((p) => p.time >= t && p.time < t + DAY).length;
+    bins.push({ label: new Date(t).toISOString().slice(5, 10), n });
+  }
+  return bins.slice(-16);
+}
+
+/** ∫ (t+c)^(−p) dt, with t in days. */
+function omoriInt(t0: number, t1: number, c: number, p: number): number {
+  if (!(t1 > t0) || !(c > 0)) return 0;
+  if (Math.abs(p - 1) < 1e-3) return Math.log((t1 + c) / (t0 + c));
+  const a = 1 - p;
+  return ((t1 + c) ** a - (t0 + c) ** a) / a;
+}
+
+function band(expected: number): [number, number] {
+  const low = Math.max(0, Math.round(expected * 0.5));
+  const high = Math.max(low, Math.round(expected * 2));
+  return [low, high];
+}
+
+function bathLine(main: number, second: number): string {
+  const dM = main - second;
+  if (dM >= 1.6) {
+    return ` The next largest is M${second.toFixed(1)}, ${dM.toFixed(1)} below the M${main.toFixed(1)}. That gap is wider than the usual aftershock gap of about 1.2. It describes this catalog. It is not a ceiling.`;
+  }
+  if (dM >= 0.9) {
+    return ` The next largest is M${second.toFixed(1)}, ${dM.toFixed(1)} below the M${main.toFixed(1)}. That is near the usual aftershock gap of about 1.2. It describes this catalog. It is not a limit on what can still happen.`;
+  }
+  return ` The next largest is M${second.toFixed(1)}, only ${dM.toFixed(1)} below the M${main.toFixed(1)}. A typical aftershock gap is nearer 1.2. This catalog is tighter than that. It does not mean a larger shock is owed.`;
+}
+
+function countBetween(used: SwarmQuake[], a: number, b: number): number {
+  let n = 0;
+  for (const p of used) if (p.time >= a && p.time < b) n++;
+  return n;
+}
+
+/**
+ * Count above the catalog floor.
+ * If the largest shock is early, fit an Omori falloff to the earlier part and
+ * score the latest day against it. Otherwise compare the last window with the one before.
+ * The next-day range assumes that pace continues. It is not a shock-size forecast.
+ */
+export function rateOf(points: SwarmQuake[], now = Date.now()): RateRead {
+  const stamped = points.filter((p) => Number.isFinite(p.time) && p.mag != null && Number.isFinite(p.mag));
+  if (stamped.length < 12) return soonRate("Fewer than 12 events with a magnitude.");
+  const mc = floorMag(stamped.map((p) => p.mag!));
+  const used = stamped.filter((p) => p.mag! >= mc - 1e-6).sort((a, b) => a.time - b.time);
+  const days = dayStrip(used);
+  if (used.length < 12) return soonRate("Too few events above the catalog floor.", days);
+  const t0 = used[0]!.time;
+  const t1 = Math.max(used[used.length - 1]!.time, now);
+  if (t1 - t0 < 12 * 3_600_000) return soonRate("The run is shorter than 12 hours.", days);
+
+  const main = used.reduce((a, b) => (b.mag! > a.mag! ? b : a));
+  const others = used.filter((p) => p.id !== main.id);
+  const secondMag = others.length ? others.reduce((a, b) => (b.mag! > a.mag! ? b : a)).mag! : main.mag!;
+  const after = used.filter((p) => p.time > main.time + 60_000);
+  const early = main.time <= t0 + (Math.min(now, used[used.length - 1]!.time) - t0) * 0.45;
+  const ageDays = (now - main.time) / DAY;
+  if (early && after.length >= 12 && ageDays >= 0.75) {
+    return omoriRead(used, main, secondMag, mc, days, now);
+  }
+  return paceRead(used, main.mag!, secondMag, mc, days, now);
+}
+
+function omoriRead(
+  used: SwarmQuake[],
+  main: SwarmQuake,
+  secondMag: number,
+  mc: number,
+  days: RateDay[],
+  now: number,
+): RateRead {
+  const tNow = (now - main.time) / DAY;
+  const after = used.filter((p) => p.time > main.time + 60_000);
+  const split = tNow > 2 ? tNow - 1 : tNow * 0.7;
+  const fit = after.filter((p) => (p.time - main.time) / DAY <= split);
+  const hold = after.filter((p) => (p.time - main.time) / DAY > split);
+  if (fit.length < 8 || split < 0.3) {
+    return soonRate("The largest shock is still too recent to score a falloff.", days);
+  }
+  const ps = [0.4, 0.6, 0.8, 1, 1.1, 1.2, 1.4, 1.6];
+  const cs = [0.02, 0.05, 0.1, 0.25, 0.5, 1];
+  let bestP = 1;
+  let bestC = 0.1;
+  let bestK = fit.length;
+  let bestL = -Infinity;
+  for (const p of ps) {
+    for (const c of cs) {
+      const integ = omoriInt(0, split, c, p);
+      if (!(integ > 0)) continue;
+      const k = fit.length / integ;
+      let sum = 0;
+      for (const ev of fit) {
+        const t = (ev.time - main.time) / DAY;
+        sum += Math.log(t + c);
+      }
+      const logL = fit.length * Math.log(k) - p * sum - fit.length;
+      if (logL > bestL) {
+        bestL = logL;
+        bestP = p;
+        bestC = c;
+        bestK = k;
+      }
+    }
+  }
+  const expHold = bestK * omoriInt(split, tNow, bestC, bestP);
+  const obs = hold.length;
+  const next = bestK * omoriInt(tNow, tNow + 1, bestC, bestP);
+  const [fitLow, fitHigh] = band(next);
+  const floor = `M${mc.toFixed(1)}`;
+  const holdWord = tNow > 2 ? "24 hours" : "latest part";
+  const recentBit =
+    holdWord === "24 hours"
+      ? `${obs} event${obs === 1 ? "" : "s"} in the last 24 hours`
+      : `${obs} event${obs === 1 ? "" : "s"} in the latest part`;
+  const bath = bathLine(main.mag!, secondMag);
+  const before = used.filter((p) => p.time < main.time - 60_000 && main.time - p.time <= 2 * DAY).length;
+  const beforeBit =
+    before >= 3 ? ` ${before} events in the two days before the largest are in the box. They are not part of the falloff.` : "";
+
+  let call: RateCall;
+  let headline: string;
+  let proj: string;
+  if (expHold < 1) {
+    if (obs >= 4) {
+      call = "building";
+      headline = `Not fading. ${recentBit} at ${floor} and above. The fitted falloff expected almost none.`;
+    } else {
+      call = "fading";
+      headline = `Fading. ${recentBit} at ${floor} and above.`;
+    }
+  } else if (obs >= Math.max(4, expHold * 1.7)) {
+    call = "building";
+    headline = `Not fading. ${recentBit} at ${floor} and above. The falloff fitted to the earlier events expected about ${Math.round(expHold)}.`;
+  } else if (obs <= expHold * 0.55) {
+    call = "fading";
+    headline = `Fading faster than a usual aftershock falloff. ${recentBit} at ${floor} and above. The fit expected about ${Math.max(1, Math.round(expHold))}.`;
+  } else {
+    call = "fading";
+    headline = `Fading the way aftershocks usually do. The falloff index is ${bestP.toFixed(1)} (1 is the usual pace). ${recentBit} at ${floor} and above.`;
+  }
+  if (call === "building") {
+    const lo = Math.round(obs * 0.5);
+    const hi = Math.max(lo, Math.round(obs * 1.5));
+    proj = `The fitted falloff would put about ${fitLow} to ${fitHigh} events in the next day. The latest pace is higher, so if the last 24 hours repeat, the next day is about ${lo} to ${hi}, and lower if the falloff reasserts. Fitted index ${bestP.toFixed(1)}.`;
+  } else if (headline.startsWith("Fading faster")) {
+    proj = `If this quieter pace continues, about ${fitLow} to ${fitHigh} events at ${floor} and above in the next day. Fitted index ${bestP.toFixed(1)}.`;
+  } else {
+    proj = `If that same falloff continues, about ${fitLow} to ${fitHigh} events at ${floor} and above in the next day.`;
+  }
+  return {
+    call,
+    headline,
+    detail: `${proj}${bath}${beforeBit} ${LIMIT}`,
+    floor,
+    days,
+  };
+}
+
+function paceRead(
+  used: SwarmQuake[],
+  mainMag: number,
+  secondMag: number,
+  mc: number,
+  days: RateDay[],
+  now: number,
+): RateRead {
+  const t0 = used[0]!.time;
+  const span = now - t0;
+  const window = span >= 2 * DAY ? DAY : Math.max(6 * 3_600_000, span / 3);
+  const recent = countBetween(used, now - window, now + 1);
+  const prior = countBetween(used, now - 2 * window, now - window);
+  const word = window >= DAY * 0.9 ? "day" : `${Math.round(window / 3_600_000)} hours`;
+  const floor = `M${mc.toFixed(1)}`;
+  const how =
+    window >= DAY * 0.9
+      ? `The last day has ${recent} events at ${floor} and above. The day before had ${prior}.`
+      : `The last ${word} include ${recent} events at ${floor} and above. The ${word} before had ${prior}.`;
+  let call: RateCall = "steady";
+  if (recent >= prior * 1.5 && recent >= prior + 3) call = "building";
+  else if (prior >= recent * 1.5 && prior >= recent + 3) call = "fading";
+  else if (recent === 0 && prior === 0) call = "fading";
+  const name = call === "building" ? "Building" : call === "fading" ? "Fading" : "Steady";
+  let proj: string;
+  if (call === "building") {
+    const lo = recent;
+    const hi = Math.max(lo, Math.round(recent * 1.5));
+    proj = `The last ${word} sped up, so copying it forward is the low side: about ${lo} to ${hi} events in the next ${word}. A rise can stop.`;
+  } else if (call === "fading") {
+    const lo = Math.round(recent * 0.5);
+    const hi = Math.max(lo, recent);
+    proj = `If the slower ${word} is the new pace, the next ${word} is about ${lo} to ${hi} events.`;
+  } else {
+    const lo = Math.round(recent * 0.5);
+    const hi = Math.max(lo, Math.round(recent * 1.5));
+    proj = `If this ${word} repeats, about ${lo} to ${hi} events in the next one.`;
+  }
+  const owned =
+    mainMag - secondMag < 0.6
+      ? ` The largest is M${mainMag.toFixed(1)} and the next is ${(mainMag - secondMag).toFixed(1)} below it, so no single shock owns the run.`
+      : bathLine(mainMag, secondMag);
+  return { call, headline: `${name}. ${how}`, detail: `${proj}${owned} ${LIMIT}`, floor, days };
+}
+
 export function readSwarm(raw: SwarmQuake[], radiusKm: number, capped: boolean): SwarmRead {
   const points = raw.filter(
     (p) => Number.isFinite(p.lat) && Number.isFinite(p.lon) && Number.isFinite(p.depthKm),
@@ -268,6 +546,7 @@ export function readSwarm(raw: SwarmQuake[], radiusKm: number, capped: boolean):
         ? `No catalog events within ${radiusKm} km in this window.`
         : `Only ${n} event${n === 1 ? "" : "s"} within ${radiusKm} km. Not enough to describe a shape.`,
     sequence: "",
+    rate: rateOf(points),
     points,
   };
   if (n < 5) return empty;
@@ -378,6 +657,7 @@ export function readSwarm(raw: SwarmQuake[], radiusKm: number, capped: boolean):
     alongTimeR,
     sentence,
     sequence: sequenceNote(points),
+    rate: rateOf(points),
     points,
   };
 }

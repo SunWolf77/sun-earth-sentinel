@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Expand, Loader2, Map as MapIcon, Minimize2, Pause, Play } from "lucide-react";
 import { useObservatory } from "@/store/observatory";
-import { fetchSwarm, type SwarmQuake, type SwarmRead } from "@/lib/seismology/swarmGeometry";
+import { fetchSwarm, type SwarmQuake, type SwarmRead, type RateRead } from "@/lib/seismology/swarmGeometry";
 import { SwarmMap } from "@/components/resonance/SwarmMap";
 import {
   fetchDayPatches,
@@ -338,7 +338,7 @@ export function SwarmGeometryDesk() {
             One sequence, not one row per day or per aftershock. The live map marks it as an earthquake swarm.
             Aleutians use the Alaska Earthquake Center catalog, not the USGS preferred point.
             From 48 hours before the largest shock through now. An M7 keeps 200 km.
-            A patch is only a detection. The day-later count is what already happened, not a forecast.
+            The rate line says whether the count is falling, holding, or rising, and a next-day range if that pace continues.
           </p>
         </div>
         <button
@@ -419,6 +419,7 @@ export function SwarmGeometryDesk() {
             </button>
           </div>
           {read.n >= 5 && !full && <SwarmStage read={read} />}
+          <RateBlock rate={read.rate} />
           <details className="text-[0.72rem] leading-relaxed text-muted">
             <summary className="cursor-pointer text-[0.68rem] text-dim">What the points show</summary>
             <p className="mt-1 text-fg">{read.sentence}</p>
@@ -460,7 +461,8 @@ export function SwarmGeometryDesk() {
               {read.n >= 5 && <SwarmStage read={read} large />}
             </div>
             <div className="shrink-0 space-y-1">
-              <p className="line-clamp-3 text-[0.72rem] leading-snug text-fg sm:line-clamp-none">{plainRead(read)}</p>
+              <p className="text-[0.78rem] font-medium leading-snug text-fg">{read.rate.headline}</p>
+              <p className="line-clamp-3 text-[0.68rem] leading-snug text-muted">{read.rate.detail}</p>
               <p className="line-clamp-2 text-[0.62rem] leading-snug text-dim">{read.sentence}</p>
             </div>
           </div>,
@@ -470,18 +472,34 @@ export function SwarmGeometryDesk() {
   );
 }
 
-function plainRead(read: SwarmRead): string {
-  if (read.sequence.includes("aftershock patch")) {
-    const lead = read.sequence.split(/(?<=\.)\s/)[0] ?? read.sequence;
-    return `${lead} ${read.n} catalog events are inside the search box. Median depth ${read.depthMedian.toFixed(1)} km. Not a fault name, and not a forecast.`;
-  }
-  const round = read.axisRatio != null && read.axisRatio < 1.4;
-  const stayed = read.alongTimeR == null || Math.abs(read.alongTimeR) < 0.45;
-  const shape = round ? "one patch, not a line" : "the shape measured on the plot";
-  const where = stayed
-    ? "The newest events are still in that same patch."
-    : "The newest events have shifted along the long axis.";
-  return `${read.n} events form ${shape}. Median depth ${read.depthMedian.toFixed(1)} km. ${where} ${read.nM4} reached M4+. This catalog does not show a split or a heading. It cannot say whether the next hours go quiet or add more events in the same place.`;
+function RateBlock({ rate }: { rate: RateRead }) {
+  const max = Math.max(1, ...rate.days.map((d) => d.n));
+  const word = rate.call === "building" ? "Building" : rate.call === "fading" ? "Fading" : rate.call === "steady" ? "Steady" : "Too soon";
+  return (
+    <div className="rounded-md border border-border/80 bg-bg/40 px-2.5 py-2">
+      <p className="text-[0.6rem] font-semibold uppercase tracking-wide text-dim">{word}</p>
+      <p className="mt-0.5 text-[0.78rem] font-medium leading-snug text-fg">{rate.headline}</p>
+      {rate.days.length > 1 && (
+        <div className="mt-2 flex h-9 items-end gap-0.5" aria-label="Events per day above the catalog floor">
+          {rate.days.map((d) => (
+            <div key={d.label} className="flex h-full min-w-0 flex-1 flex-col justify-end" title={`${d.label}: ${d.n}`}>
+              <div
+                className="w-full rounded-sm bg-primary/70"
+                style={{ height: `${Math.max(6, (d.n / max) * 100)}%` }}
+              />
+            </div>
+          ))}
+        </div>
+      )}
+      {rate.days.length > 1 && (
+        <p className="mt-0.5 flex justify-between font-mono text-[0.55rem] text-dim">
+          <span>{rate.days[0]!.label}</span>
+          <span>{rate.days[rate.days.length - 1]!.label}{rate.floor ? ` · ${rate.floor}+ per day` : ""}</span>
+        </p>
+      )}
+      <p className="mt-1.5 text-[0.68rem] leading-relaxed text-muted">{rate.detail}</p>
+    </div>
+  );
 }
 
 function Stat({ label, value }: { label: string; value: string }) {

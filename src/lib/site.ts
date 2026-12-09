@@ -149,8 +149,9 @@ export const PRODUCTION_ORIGIN = "https://wolfwatch.site";
  * 1.39.81: The expanded swarm sits above the header, with Minimise in view. The depth caption is no longer stretched.
  * 1.39.82: Desktop header is five named tabs. Solar, Live Map, Rhythm, Charts, About. Not a menu.
  * 1.39.83: Live map keeps an Earthquake swarm marker when the magnitude floor hides the small quakes. Search and analyse opens the Rhythm desk.
+ * 1.39.84: A mapped sequence says if the count is falling, holding, or rising, and a next-day range if that pace continues.
  */
-export const APP_VERSION = "1.39.83";
+export const APP_VERSION = "1.39.84";
 
 
 
