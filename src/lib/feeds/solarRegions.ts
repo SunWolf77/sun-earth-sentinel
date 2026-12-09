@@ -45,6 +45,8 @@ export type ActiveRegion = {
   firstSeen: string;
   /** Oldest → newest Hale codes, blanks dropped. */
   haleTrail: HaleCode[];
+  /** First day of the current class. Null when today's report has no class. */
+  classSince: string | null;
   growing: boolean;
   reachedDelta: boolean;
   /** False when this report left the magnetic class blank. */
@@ -160,6 +162,7 @@ export function parseSolarRegions(raw: unknown): ActiveRegion[] {
     const todayHale = haleOf(r.mag_class);
     const hale = todayHale || haleTrail[haleTrail.length - 1] || "";
     const prev = haleTrail.length >= 2 ? haleTrail[haleTrail.length - 2]! : "";
+    const classSince = classSinceDate(hist, todayHale);
     const phase = earthPhase(lon);
     const location = String(r.location ?? "").trim() || `${lat}°, ${lon}°`;
     const cLife = hist.reduce((n, h) => n + (num(h.c_xray_events) ?? 0), 0);
@@ -188,6 +191,7 @@ export function parseSolarRegions(raw: unknown): ActiveRegion[] {
       observed: latest,
       firstSeen: String(hist[0]?.observed_date ?? latest),
       haleTrail,
+      classSince,
       growing: todayHale !== "" && haleRank(todayHale) > haleRank(prev),
       reachedDelta: todayHale !== "" && haleRank(todayHale) >= 4 && haleRank(prev) < 4,
       classToday: todayHale !== "",
@@ -198,6 +202,19 @@ export function parseSolarRegions(raw: unknown): ActiveRegion[] {
   }
 
   return out.sort((a, b) => interest(b) - interest(a));
+}
+
+function classSinceDate(hist: Raw[], todayHale: HaleCode): string | null {
+  if (!todayHale) return null;
+  let since: string | null = null;
+  for (let i = hist.length - 1; i >= 0; i--) {
+    const code = haleOf(hist[i]?.mag_class);
+    if (code === "") continue;
+    if (code !== todayHale) break;
+    const day = String(hist[i]?.observed_date ?? "");
+    if (day) since = day;
+  }
+  return since;
 }
 
 export function interest(r: ActiveRegion): number {

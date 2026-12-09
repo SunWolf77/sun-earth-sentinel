@@ -408,7 +408,9 @@ function RegionDossier({ region }: { region: ActiveRegion | null }) {
         ? "Class is getting more complex"
         : haleRank(region.hale) < haleRank(path.length > 1 ? region.haleTrail[region.haleTrail.length - 2] : "")
           ? "Class is simpler than the previous report"
-          : "Class unchanged";
+          : region.classSince
+            ? `Class unchanged since ${dayStamp(region.classSince)}`
+            : "Class unchanged";
   return (
     <section className="rounded-xl border border-border bg-panel px-3 py-3">
       <p className={`text-[0.95rem] font-semibold leading-snug ${tone(region)}`}>
@@ -429,6 +431,13 @@ function RegionDossier({ region }: { region: ActiveRegion | null }) {
       )}
     </section>
   );
+}
+
+function dayStamp(day: string): string {
+  const m = day.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return day;
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  return `${Number(m[3])} ${months[Number(m[2]) - 1]}`;
 }
 
 function flareStamp(at: string): string {

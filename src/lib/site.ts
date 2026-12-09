@@ -153,8 +153,9 @@ export const PRODUCTION_ORIGIN = "https://wolfwatch.site";
  * 1.39.85: A swarm stays whole from its first event. It leaves the list only after a week with nothing in the patch.
  * 1.39.86: The top bar is shorter. Solar views are one line, not a second header.
  * 1.39.87: The Timing strip no longer opens on Solar or Rhythm.
+ * 1.39.88: An unchanged magnetic class says the date that class started.
  */
-export const APP_VERSION = "1.39.87";
+export const APP_VERSION = "1.39.88";
 
 
 
