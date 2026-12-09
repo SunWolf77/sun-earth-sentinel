@@ -306,16 +306,15 @@ export function SpaceWeatherPanel({ compact = false }: { compact?: boolean }) {
   }
 
   return (
-    <div className="ww-solar-shell mx-auto w-full max-w-[90rem] space-y-3">
-      <header>
-        <CollapsibleTabs
-          label="Solar"
-          storageKey="ww_solar_tabs_open"
-          value={solarView}
-          onChange={(id) => selectSolarView(id as SolarView)}
-          tabs={SOLAR_VIEWS.map((v) => ({ id: v.id, label: v.label, hint: v.hint }))}
-        />
-      </header>
+    <div className="ww-solar-shell mx-auto w-full max-w-[90rem] space-y-2">
+      <CollapsibleTabs
+        strip
+        label="Solar"
+        storageKey="ww_solar_tabs_open"
+        value={solarView}
+        onChange={(id) => selectSolarView(id as SolarView)}
+        tabs={SOLAR_VIEWS.map((v) => ({ id: v.id, label: v.label, hint: v.hint }))}
+      />
       <SolarPulse />
 
       {solarView === "now" && (

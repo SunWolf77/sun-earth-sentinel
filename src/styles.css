@@ -3237,3 +3237,78 @@
   background: none !important;
   border: 0 !important;
 }
+
+/* Desktop header: one short row. Solar views are a line, not a second card. */
+@media (min-width: 641px) {
+  .ww-header__primary {
+    min-height: 0 !important;
+    padding-top: 0.12rem !important;
+    padding-bottom: 0.12rem !important;
+  }
+  .ww-header .ww-tablist .ww-tab {
+    min-height: 1.55rem !important;
+    padding: 0.08rem 0.48rem !important;
+    font-size: 0.68rem !important;
+    gap: 0.28rem !important;
+    border-radius: 0.4rem;
+  }
+  .ww-header .ww-tablist--inline {
+    gap: 0.28rem !important;
+  }
+  .ww-header .ww-sunwolf-id {
+    min-height: 1.55rem;
+    padding-top: 0.05rem;
+    padding-bottom: 0.05rem;
+  }
+  .ww-header .ww-sunwolf-id__img {
+    width: 1.15rem;
+    height: 1.15rem;
+  }
+  .ww-header .ww-seg--compact {
+    padding: 0.08rem;
+  }
+  .ww-header .ww-seg--compact .ww-seg__btn {
+    min-height: 1.4rem !important;
+    padding: 0.05rem 0.4rem !important;
+    font-size: 0.64rem !important;
+  }
+  .ww-header .ww-btn--icon,
+  .ww-header .ww-btn--compact {
+    width: 1.7rem;
+    min-width: 1.7rem;
+    min-height: 1.55rem;
+  }
+}
+
+.ww-view-strip {
+  display: flex;
+  gap: 0.2rem;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding: 0;
+}
+.ww-view-strip::-webkit-scrollbar {
+  display: none;
+}
+.ww-view-strip__btn {
+  flex: 0 0 auto;
+  min-height: 1.45rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #94a3b8;
+  padding: 0.05rem 0.55rem;
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+.ww-view-strip__btn--on {
+  border-color: rgba(34, 211, 238, 0.45);
+  background: rgba(34, 211, 238, 0.1);
+  color: #67e8f9;
+}
+@media (pointer: coarse) {
+  .ww-view-strip__btn {
+    min-height: 2.25rem;
+  }
+}

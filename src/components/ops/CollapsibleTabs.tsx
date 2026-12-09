@@ -71,6 +71,7 @@ export function CollapsibleTabs({
   onChange,
   storageKey,
   dense = false,
+  strip = false,
 }: {
   label: string;
   tabs: CollapsibleTab[];
@@ -79,6 +80,8 @@ export function CollapsibleTabs({
   storageKey: string;
   /** One line, no card. For the header. */
   dense?: boolean;
+  /** Always-visible choices. No second header card. */
+  strip?: boolean;
 }) {
   const [persistedOpen, togglePersisted] = useSectionOpen(storageKey, false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -118,6 +121,29 @@ export function CollapsibleTabs({
       document.removeEventListener("keydown", onKey);
     };
   }, [dense, menuOpen]);
+
+  if (strip) {
+    return (
+      <div className="ww-view-strip" role="tablist" aria-label={label}>
+        {tabs.map((t) => {
+          const on = t.id === value;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              title={t.hint}
+              onClick={() => onChange(t.id)}
+              className={`ww-view-strip__btn ${on ? "ww-view-strip__btn--on" : ""}`}
+            >
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
 
   if (dense) {
     return (

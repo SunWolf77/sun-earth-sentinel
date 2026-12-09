@@ -945,7 +945,7 @@ function ObservatoryApp() {
               type="button"
               onClick={() => void refresh(true)}
               disabled={loading}
-              className="ww-btn inline-flex min-h-8 items-center gap-1 px-2 text-[0.65rem] font-semibold"
+              className="ww-btn inline-flex h-7 items-center gap-1 px-1.5 text-[0.62rem] font-semibold"
               title="Refresh catalogs and solar now"
               aria-label="Refresh data"
             >
@@ -1240,7 +1240,7 @@ function ObservatoryApp() {
           role="tabpanel"
           aria-labelledby="tab-solar"
           hidden={tab !== "solar"}
-          className="scroll-thin min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5 pb-3 sm:p-4"
+          className="scroll-thin min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pt-1 pb-3 sm:px-3 sm:pt-1.5 sm:pb-3"
         >
           {tab === "solar" && (
             <Suspense fallback={<p className="p-4 text-sm text-muted">Loading solar…</p>}>
