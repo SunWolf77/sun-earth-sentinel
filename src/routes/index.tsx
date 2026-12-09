@@ -34,7 +34,6 @@ import { PublishedNodesNav } from "@/components/nodes/PublishedNodesNav";
 import { BackToSesButton } from "@/components/nodes/BackToSesButton";
 import { X_PROFILES } from "@/lib/site";
 import { useNavShortcuts } from "@/lib/hooks/useNavShortcuts";
-import { SuptOnboarding } from "@/components/ops/SuptOnboarding";
 import { OfflineBanner } from "@/components/ops/OfflineBanner";
 import { CatalogNoticeBanner } from "@/components/ops/CatalogNoticeBanner";
 import { EruptionNoticeBanner } from "@/components/ops/EruptionNoticeBanner";
@@ -811,7 +810,6 @@ function ObservatoryApp() {
       }`}
     >
       <VolcWatchSmart />
-      <SuptOnboarding />
 
       <header
         className={`ww-header shrink-0 border-b border-border bg-bg/95 backdrop-blur ${
