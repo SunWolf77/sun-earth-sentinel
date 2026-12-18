@@ -379,13 +379,6 @@ function noticeMs(v: UsgsVolcanoAlert): number | null {
   return null;
 }
 
-function ageLabel(ms: number, now: number): string {
-  const h = Math.max(0, (now - ms) / 3600_000);
-  if (h < 1) return `${Math.max(1, Math.round(h * 60))}m`;
-  if (h < 48) return `${Math.round(h)}h`;
-  return `${Math.round(h / 24)}d`;
-}
-
 function isElevated(v: UsgsVolcanoAlert): boolean {
   const level = (v.alertLevel || "").toUpperCase();
   const color = (v.colorCode || "").toUpperCase();
@@ -393,6 +386,7 @@ function isElevated(v: UsgsVolcanoAlert): boolean {
     color === "YELLOW" || color === "ORANGE" || color === "RED";
 }
 
+/** Name and level only. Notice age is when the bulletin was issued, not when the level changed. */
 function freshVolcanoLines(
   volcanoes: UsgsVolcanoAlert[],
   transitions: VolcWatchTransition[],
@@ -415,7 +409,7 @@ function freshVolcanoLines(
       item: {
         id: `vt-${tr.id}`,
         kind: "volcano",
-        text: `${tr.name} · ${verb} · ${ageLabel(tr.at, now)}`,
+        text: `${tr.name} · ${verb}`,
         major,
         lat: hit?.lat ?? undefined,
         lon: hit?.lon ?? undefined,
@@ -438,7 +432,7 @@ function freshVolcanoLines(
       item: {
         id: `v-${v.id}-${t}`,
         kind: "volcano",
-        text: `${v.name} · ${v.alertLevel} · ${ageLabel(t, now)}`,
+        text: `${v.name} · ${v.alertLevel}`,
         major,
         lat: v.lat ?? undefined,
         lon: v.lon ?? undefined,
@@ -446,7 +440,7 @@ function freshVolcanoLines(
     });
   }
 
-  // Standing elevated levels (INGV colour, no notice clock). No age.
+  // Standing elevated levels with no notice clock. No age.
   for (const v of volcanoes) {
     if (seen.has(v.name.toLowerCase())) continue;
     if (!isElevated(v)) continue;
