@@ -367,6 +367,8 @@ export function buildSolarPulse(input: {
 const VOLC_FRESH_MS = 7 * 24 * 3600_000;
 
 function noticeMs(v: UsgsVolcanoAlert): number | null {
+  // Standing colour (INGV) has no notice time. A poll stamp is not one.
+  if (v.source === "ingv") return null;
   if (v.sentUnix != null && Number.isFinite(v.sentUnix) && v.sentUnix > 0) {
     return v.sentUnix > 1e12 ? v.sentUnix : v.sentUnix * 1000;
   }
@@ -382,6 +384,13 @@ function ageLabel(ms: number, now: number): string {
   if (h < 1) return `${Math.max(1, Math.round(h * 60))}m`;
   if (h < 48) return `${Math.round(h)}h`;
   return `${Math.round(h / 24)}d`;
+}
+
+function isElevated(v: UsgsVolcanoAlert): boolean {
+  const level = (v.alertLevel || "").toUpperCase();
+  const color = (v.colorCode || "").toUpperCase();
+  return level === "ADVISORY" || level === "WATCH" || level === "WARNING" ||
+    color === "YELLOW" || color === "ORANGE" || color === "RED";
 }
 
 function freshVolcanoLines(
@@ -437,8 +446,28 @@ function freshVolcanoLines(
     });
   }
 
+  // Standing elevated levels (INGV colour, no notice clock). No age.
+  for (const v of volcanoes) {
+    if (seen.has(v.name.toLowerCase())) continue;
+    if (!isElevated(v)) continue;
+    seen.add(v.name.toLowerCase());
+    const major = v.alertLevel === "WARNING" || v.colorCode === "RED";
+    lines.push({
+      at: 0,
+      major,
+      item: {
+        id: `v-${v.id}`,
+        kind: "volcano",
+        text: `${v.name} · ${v.alertLevel}`,
+        major,
+        lat: v.lat ?? undefined,
+        lon: v.lon ?? undefined,
+      },
+    });
+  }
+
   return lines
     .sort((a, b) => b.at - a.at)
-    .slice(0, 3)
+    .slice(0, 6)
     .map(({ item, major }) => ({ item, major }));
 }
