@@ -139,6 +139,8 @@ async function fetchHtml(url: string): Promise<string | null> {
  * Live INGV/PC status for Italian volcanoes.
  * Only returns elevated (≠ VERDE) so baseline vents don’t clutter the map.
  * Campi Flegrei prefers SES node id `mediterranean` (no second pin).
+ *
+ * Standing colour — no sentUnix. A poll stamp reads as a fresh notice on the tape.
  */
 export async function fetchIngvItalyElevated(): Promise<UsgsVolcanoAlert[]> {
   const out: UsgsVolcanoAlert[] = [];
@@ -195,8 +197,6 @@ export async function fetchIngvItalyElevated(): Promise<UsgsVolcanoAlert[]> {
       colorCode: style.colorCode,
       obsAbbr: "INGV",
       obsName: "INGV · Protezione Civile",
-      sentUtc: new Date().toISOString(),
-      sentUnix: Math.floor(Date.now() / 1000),
       noticeUrl: notice,
       noticeId: parsed ? `ingv-live-${v.id}` : `ingv-fallback-${v.id}`,
       lat: v.lat,
