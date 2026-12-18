@@ -156,8 +156,9 @@ export const PRODUCTION_ORIGIN = "https://wolfwatch.site";
  * 1.39.88: An unchanged magnetic class says the date that class started.
  * 1.39.89: Western limb kept to W100 so a region rotating off still shows.
  * 1.39.90: Standing volcano levels (Campi Flegrei, Etna, Stromboli) no longer show a poll age on Pulse.
+ * 1.39.91: Pulse volcano lines are name and level only. Notice age was when the bulletin was issued, not when the level changed.
  */
-export const APP_VERSION = "1.39.90";
+export const APP_VERSION = "1.39.91";
 
 
 
