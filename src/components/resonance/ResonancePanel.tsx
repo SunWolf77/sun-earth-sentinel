@@ -176,7 +176,7 @@ export function ResonancePanel() {
           <p className="mt-1 text-xs text-muted sm:text-sm">
             {resonance.separated
               ? bandPlainLabel(resonance.band)
-              : "Looks like random spacing"}
+              : "Gaps look random · not a rate call"}
           </p>
         )}
         <p className="mx-auto mt-2 max-w-lg text-xs leading-relaxed text-muted sm:text-sm">
@@ -193,7 +193,7 @@ export function ResonancePanel() {
           <div className="rounded-md border border-border/80 bg-bg/50 px-1.5 py-1.5">
             <dt className="text-dim">Vs random</dt>
             <dd className="mt-0.5 text-sm font-semibold text-fg">
-              {resonance == null ? "—" : resonance.separated ? "Unusual" : "Typical"}
+              {resonance == null ? "—" : resonance.separated ? "Unusual" : "Random"}
             </dd>
           </div>
           <div className="rounded-md border border-border/80 bg-bg/50 px-1.5 py-1.5">
