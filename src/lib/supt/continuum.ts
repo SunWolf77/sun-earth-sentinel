@@ -42,14 +42,14 @@ export function buildContinuum(opts: {
         ? "Need more events to score spacing"
         : seismic.separated
           ? `${bandPlainLabel(seismic.band)} · unusual vs random`
-          : `${bandPlainLabel(seismic.band)} · ordinary spacing`
+          : `${bandPlainLabel(seismic.band)} · gaps look random`
       : "Waiting for quake catalog",
     tone: seismicTone,
     metric:
       seismic?.d_ij != null
         ? seismic.separated
           ? "Unusual"
-          : "Typical"
+          : "Random"
         : "—",
   };
 
@@ -81,26 +81,26 @@ export function buildContinuum(opts: {
 
   const domains = [solarDomain, seismicDomain];
 
-  let headline = "Timing looks quiet on both sides";
+  let headline = "No timing pattern on either side";
   if (solarTone === "storm") {
     headline = seismic?.separated
       ? "Solar elevated · earthquake spacing also unusual"
-      : "Solar elevated · earthquake spacing ordinary";
+      : "Solar elevated · earthquake gaps look random";
   } else if (solarTone === "watch") {
     headline = seismic?.separated
       ? "Solar on watch · earthquake spacing unusual"
-      : "Solar on watch · earthquake spacing ordinary";
+      : "Solar on watch · earthquake gaps look random";
   } else if (seismic?.separated) {
     headline = "Earthquake spacing unusual · solar relatively calm";
   } else if (seismic && seismic.n >= 4) {
-    headline = "Both sides: ordinary timing / quiet attention";
+    headline = "Both sides: random gaps · low solar attention";
   } else {
     headline = "Building a timing read from live feeds…";
   }
 
   const plain =
     "We look at the clock between events (quakes · flares · CMEs · X-ray peaks) — not how big they are. " +
-    "Quiet or ordinary spacing is a real status. Size/intensity scales (M, R/S/G) stay separate.";
+    "A random-gap result is a real status. It is not a claim that little is happening. Size and intensity (M, R/S/G) stay separate.";
 
   return {
     generatedAt: Date.now(),
