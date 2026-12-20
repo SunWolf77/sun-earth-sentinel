@@ -239,8 +239,8 @@ export function readingSummary(score: ResonanceScore): string {
 
   if (!score.separated) {
     return (
-      `Spacing looks ordinary for this window (like a random mix of the same gaps). ` +
-      `Useful null read — not “all clear.”${short}`
+      `The gaps look like a random mix of the same gaps. ` +
+      `Timing test only — not a claim that little is happening, and not a size call.${short}`
     );
   }
 
@@ -321,7 +321,7 @@ export function resonanceVerdict(score: ResonanceScore | null): {
     return { title: "Waiting for enough events", tone: "none" };
   }
   if (!score.separated) {
-    return { title: "Spacing looks ordinary", tone: "chance" };
+    return { title: "Timing gaps look random", tone: "chance" };
   }
   if (score.band === "COHERENCE") {
     return { title: "Spacing looks more ordered than chance", tone: "ordered" };
